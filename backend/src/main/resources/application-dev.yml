@@ -1,0 +1,13 @@
+spring:
+  config:
+    import: "optional:file:${user.home}/.tasy-storage/dev/tasy-connection.yml"
+server:
+  address: 127.0.0.1
+storage:
+  allow-session-test: true
+  integrations-file: ${INTEGRATIONS_FILE:${user.home}/.tasy-storage/dev/integrations.yml}
+  origins: ${CORS_ORIGINS:http://localhost:5175,http://127.0.0.1:5175}
+tasy:
+  enabled: ${TASY_ENABLED:false}
+  base-url: ${TASY_BASE_URL:http://localhost/TasyAppServer}
+  credentials-file: ${TASY_CREDENTIALS_FILE:${user.home}/.tasy-storage/dev/tasy-credentials.yml}

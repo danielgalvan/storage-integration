@@ -1,0 +1,34 @@
+package br.com.tasystorage.exception;
+
+public enum Failure {
+    INVALID_REQUEST(400, "Verifique os campos e a estrutura do JSON."),
+    INVALID_BASE64(400, "O conteúdo Base64 informado é inválido."),
+    EMPTY_FILE(400, "O arquivo está vazio."),
+    INVALID_FILE_NAME(400, "Nome de arquivo inválido."),
+    INVALID_CONTENT_TYPE(415, "Formato não permitido ou incompatível com o arquivo."),
+    FILE_TOO_LARGE(413, "O arquivo ou a requisição excede o limite configurado."),
+    INVALID_API_KEY(401, "API Key ausente ou inválida."),
+    ACCESS_DENIED(403, "Integração sem permissão para este contexto."),
+    INVALID_STORAGE_CONTEXT(422, "Contexto de armazenamento inválido."),
+    TASY_AUTHENTICATION_FAILED(502, "Falha de autenticação no Tasy."),
+    TASY_CREDENTIALS_UNAVAILABLE(503, "Confira o arquivo externo de credenciais do Tasy."),
+    TASY_PASSWORD_EXPIRED(502, "A senha do usuário técnico expirou."),
+    TASY_USER_LOCKED(502, "O usuário técnico está bloqueado."),
+    TASY_STORAGE_ERROR(502, "Falha ao enviar o arquivo ao Tasy. Verifique o resultado antes de reenviar."),
+    STORAGE_DESTINATION_UNCONFIRMED(502, "Não foi possível confirmar o destino definitivo no Tasy."),
+    SERVICE_UNAVAILABLE(503, "Serviço temporariamente indisponível."),
+    TASY_TIMEOUT(504, "Tempo limite do Tasy excedido. Verifique o resultado antes de reenviar."),
+    INTERNAL_ERROR(500, "Não foi possível concluir a operação.");
+
+    public final int status;
+    public final String message;
+
+    Failure(int status, String message) {
+        this.status = status;
+        this.message = message;
+    }
+
+    public ApiException error() {
+        return new ApiException(this);
+    }
+}

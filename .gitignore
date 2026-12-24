@@ -1,0 +1,17 @@
+**/target/
+**/node_modules/
+**/dist/
+**/coverage/
+.env
+.env.*
+!.env.example
+**/integrations.yml
+**/tasy-credentials.yml
+**/tasy-connection.yml
+*.local.yml
+*.log
+.idea/
+.vscode/
+*.iml
+.DS_Store
+.local/

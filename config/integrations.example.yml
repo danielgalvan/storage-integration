@@ -1,0 +1,23 @@
+# Valores ilustrativos. Gere uma chave diferente para cada integração.
+integrations:
+  - name: TESTES
+    enabled: false
+    api-key-hash: ""
+    allowed-views: [95507]
+    allowed-panels: [1088627]
+    allowed-attributes: [DS_ARQUIVO]
+  - name: AUTCOM
+    enabled: false
+    api-key-hash: ""
+    allowed-views: [95507]
+    allowed-panels: [1088627]
+    allowed-attributes: [DS_ARQUIVO]
+
+# O painel é opcional. Se omitido deve estar ausente também no pedido.
+destinations:
+  - view-code: 95507
+    panel-code: 1088627
+    attribute: DS_ARQUIVO
+    # feature-code: 1306
+    standalone-confirmed: false
+    path-prefix: "tasy-storage://exemplo.invalid/arquivos/"

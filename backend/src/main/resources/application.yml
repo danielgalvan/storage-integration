@@ -1,0 +1,41 @@
+spring:
+  application:
+    name: tasy-storage-api
+  servlet:
+    multipart:
+      enabled: false
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+      fail-on-trailing-tokens: true
+      accept-float-as-int: false
+    mapper:
+      allow-coercion-of-scalars: false
+server:
+  port: 8082
+  error:
+    include-message: never
+    include-stacktrace: never
+  tomcat:
+    max-swallow-size: 40MB
+management:
+  endpoints.web.exposure.include: health
+  endpoint.health.show-details: never
+storage:
+  integrations-file: ${INTEGRATIONS_FILE:/config/integrations.yml}
+  max-file-bytes: ${MAX_FILE_BYTES:20971520}
+  concurrent-uploads: ${CONCURRENT_UPLOADS:2}
+  origins: ${CORS_ORIGINS:http://localhost:5175}
+tasy:
+  base-url: ${TASY_BASE_URL}
+  credentials-file: ${TASY_CREDENTIALS_FILE:/config/tasy-credentials.yml}
+  timeout-seconds: ${TASY_TIMEOUT_SECONDS:60}
+  computer-name: ${TASY_COMPUTER_NAME:tasy-storage-api}
+  os-username: ${TASY_OS_USERNAME:}
+  ip-machine: ${TASY_IP_MACHINE:}
+  scope: ${TASY_SCOPE:WTASY}
+  timezone: ${TASY_TIMEZONE:America/Sao_Paulo}
+  refresh-active-feature-code: ${TASY_REFRESH_ACTIVE_FEATURE_CODE:}
+  refresh-feature-code: ${TASY_REFRESH_FEATURE_CODE:}
+  refresh-feature-route: ${TASY_REFRESH_FEATURE_ROUTE:}
+  fallback-ttl-seconds: ${TASY_FALLBACK_TTL_SECONDS:60}
