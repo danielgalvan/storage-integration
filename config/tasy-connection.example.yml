@@ -1,0 +1,4 @@
+# Copie para ~/.tasy-storage/dev/tasy-connection.yml e ajuste a URL antes de habilitar.
+tasy:
+  enabled: ${TASY_ENABLED:false}
+  base-url: ${TASY_BASE_URL:https://tasy.example.org/TasyAppServer}

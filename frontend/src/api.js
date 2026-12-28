@@ -1,3 +1,5 @@
+const localHosts = ['localhost', '127.0.0.1', '[::1]']
+
 export function baseUrl(value) {
   let url
   try {
@@ -5,7 +7,7 @@ export function baseUrl(value) {
   } catch {
     throw Error('URL da API inválida.')
   }
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+  const local = localHosts.includes(url.hostname)
   if (
     url.username ||
     url.password ||
@@ -16,6 +18,28 @@ export function baseUrl(value) {
     throw Error('Use HTTPS ou HTTP em localhost, sem credenciais na URL.')
   }
   return url.href.replace(/\/+$/, '')
+}
+
+export async function loadTestKey(url) {
+  try {
+    if (
+      !localHosts.includes(window.location.hostname) ||
+      !localHosts.includes(new URL(baseUrl(url)).hostname)
+    )
+      return ''
+    const response = await fetch('/__dev/test-key', {
+      method: 'POST',
+      mode: 'same-origin',
+      credentials: 'omit',
+      cache: 'no-store',
+      redirect: 'error',
+    })
+    if (response.status !== 200) return ''
+    const { key } = await response.json()
+    return typeof key === 'string' && /^[A-Za-z0-9_-]{43}$/.test(key) ? key : ''
+  } catch {
+    return ''
+  }
 }
 
 export function callApi(url, key, payload) {

@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import {
   ArrowUpRight,
   BookOpen,
@@ -20,7 +20,7 @@ import {
 import { Field, FilePicker, Settings } from './Form'
 import Preview from './Preview'
 import Result from './Result'
-import { baseUrl, callApi, testSession } from './api'
+import { baseUrl, callApi, loadTestKey, testSession } from './api'
 import {
   defaultLimit,
   emptyContext,
@@ -68,9 +68,20 @@ function Indicator({ label, value }) {
 
 export default function App() {
   const [url, setUrl] = useState(
-    import.meta.env.VITE_API_URL || 'http://localhost:8081',
+    import.meta.env.VITE_API_URL || 'http://127.0.0.1:8082',
   )
-  const [secret, setSecret] = useState('')
+  const [keyValue, setSecret] = useState(null)
+  const secret = keyValue ?? ''
+  useEffect(() => {
+    if (
+      import.meta.env.DEV &&
+      import.meta.env.MODE === 'development' &&
+      keyValue === null
+    ) {
+      // Editar a chave ou a URL tem prioridade sobre uma resposta ainda em trânsito.
+      loadTestKey(url).then((key) => setSecret((current) => current ?? key))
+    }
+  }, [url, keyValue])
   const [status, setStatus] = useState({})
   const [context, setContext] = useState(emptyContext)
   const [mode, setMode] = useState(0)

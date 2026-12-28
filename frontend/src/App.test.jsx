@@ -1,4 +1,5 @@
 import {
+  act,
   render,
   fireEvent,
   screen,
@@ -33,7 +34,83 @@ function setup() {
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
 })
+
+it('preenche a chave local em desenvolvimento e limpa ao mudar a URL', async () => {
+  vi.stubEnv('MODE', 'development')
+  const key = 'x'.repeat(43)
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce({ status: 200, json: async () => ({ key }) })
+    .mockResolvedValueOnce({
+      status: 200,
+      ok: true,
+      json: async () => ({ backend: 'UP', tasyReachable: true }),
+    })
+  vi.stubGlobal('fetch', request)
+  render(<App />)
+  const input = screen.getByLabelText('API Key')
+  await waitFor(() => expect(input.value).toBe(key))
+  expect(input.type).toBe('password')
+  expect(request).toHaveBeenCalledTimes(1)
+  expect(request).toHaveBeenCalledWith(
+    '/__dev/test-key',
+    expect.objectContaining({
+      method: 'POST',
+      mode: 'same-origin',
+      cache: 'no-store',
+      redirect: 'error',
+    }),
+  )
+  click('Testar conexão')
+  await screen.findByText('API e Tasy acessíveis.')
+  expect(request.mock.calls[1][1].headers['X-API-Key']).toBe(key)
+  fill('URL da API', 'https://example.org')
+  expect(input.value).toBe('')
+  expect(request).toHaveBeenCalledTimes(2)
+  expect(localStorage.length).toBe(0)
+  expect(sessionStorage.length).toBe(0)
+})
+
+it.each([
+  ['production', 'http://127.0.0.1:8082'],
+  ['development', 'https://example.org'],
+  ['development', 'http://localhost.example.org:8082'],
+])('não solicita a chave em %s com destino %s', (mode, url) => {
+  vi.stubEnv('MODE', mode)
+  vi.stubEnv('VITE_API_URL', url)
+  vi.stubGlobal('fetch', vi.fn())
+  render(<App />)
+  expect(screen.getByLabelText('API Key').value).toBe('')
+  expect(fetch).not.toHaveBeenCalled()
+})
+
+it.each(['API Key', 'URL da API'])(
+  'respeita a edição de %s durante o carregamento',
+  async (label) => {
+    vi.stubEnv('MODE', 'development')
+    let resolve
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        () =>
+          new Promise((done) => {
+            resolve = done
+          }),
+      ),
+    )
+    render(<App />)
+    const manual = label === 'API Key'
+    fill(label, manual ? 'chave-manual' : 'https://example.org')
+    await act(async () => {
+      resolve({ status: 200, json: async () => ({ key: 'x'.repeat(43) }) })
+    })
+    expect(screen.getByLabelText('API Key').value).toBe(
+      manual ? 'chave-manual' : '',
+    )
+  },
+)
 
 it('inicia no Base64, valida prefixo, quebras e mostra o tamanho', async () => {
   setup()
