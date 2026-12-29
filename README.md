@@ -1,6 +1,6 @@
 # Tasy Storage API V1
 
-API Java 21 e Spring Boot 3.5.16 para receber um arquivo em Base64. O projeto inclui um cliente de testes em React e um exemplo de consumidor Oracle. O backend não se conecta ao banco.
+API Java 21 e Spring Boot 3.5.16 para receber um arquivo em Base64. O projeto inclui um cliente de testes em React e um exemplo de consumidor Oracle. O backend consulta os metadados do Storage diretamente no Oracle da OPS_Projetos.
 
 ## Desenvolvimento local
 
@@ -20,6 +20,12 @@ Para iniciar manualmente, use os comandos abaixo em terminais separados. O front
 | --- | --- | --- |
 | Backend | `cd backend; .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=dev"` | `cd backend && sh mvnw spring-boot:run -Dspring-boot.run.profiles=dev` |
 | Frontend | `cd frontend; npx.cmd vite --host 127.0.0.1 --port 5175 --strictPort` | `cd frontend && npx vite --host 127.0.0.1 --port 5175 --strictPort` |
+
+## Buscar Storage no testador
+
+Na [tela local](http://127.0.0.1:5175/), preencha **Visão** e **Atributo** e clique em **Buscar Storage**. A API identifica o painel, a tabela, o Storage, a chave estrangeira e os campos adicionais com uma consulta ao Oracle a cada busca. A tela exibe o usuário técnico e o resultado da validação da sessão. A consulta dispensa arquivo e não cria registros.
+
+Para habilitar a inclusão de anexos vinculados, consulte o [fluxo de persistência](docs/integracao-tasy.md#anexos-vinculados). Os modelos começam com a escrita desabilitada.
 
 ## Teste de envio
 

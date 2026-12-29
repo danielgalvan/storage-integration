@@ -4,6 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+import static org.mockito.Mockito.*;
+import br.com.tasystorage.config.OracleMetadata;
+import br.com.tasystorage.config.AttachmentCatalog.Column;
+import br.com.tasystorage.config.AttachmentCatalog.Entry;
+import br.com.tasystorage.exception.Failure;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import br.com.tasystorage.dto.UploadRequest;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.*;
@@ -32,6 +38,11 @@ class ApiTest {
     private static final String PATH = "tasy-storage://files/test/item.txt";
     private static final String KEY = Base64.getUrlEncoder().withoutPadding()
             .encodeToString(new SecureRandom().generateSeed(32));
+    private static final String TEMP = "tasy-storage://11111111-1111-1111-1111-111111111111.11111111-1111-1111-1111-111111111111/tmp.txt";
+    private static final String FINAL = "tasy-storage://TEST_FILES.22222222-2222-2222-2222-222222222222/item.txt?item.txt";
+    private static final List<String> actions = new CopyOnWriteArrayList<>();
+    private static volatile String inserted;
+    private static volatile String reread = FINAL;
     private static final AtomicInteger posts = new AtomicInteger();
     private static final AtomicInteger renewals = new AtomicInteger();
     private static final HttpServer server;
@@ -52,9 +63,20 @@ class ApiTest {
                       - name: LOCAL
                         enabled: true
                         api-key-hash: "%s"
-                        allowed-views: [7, 8, 9]
+                        allowed-views: [7, 8, 9, 22, 23]
                         allowed-panels: [12]
                         allowed-attributes: [FILE]
+                    attachments:
+                      - view-code: 22
+                        attribute: FILE
+                        fk-attribute: CD_OWNER
+                        additional-fields: [NR_TYPE]
+                        writers: [LOCAL]
+                      - view-code: 23
+                        attribute: FILE
+                        fk-attribute: CD_OWNER
+                        additional-fields: [NR_TYPE]
+                        writers: []
                     destinations:
                       - view-code: 7
                         panel-code: 12
@@ -103,7 +125,25 @@ class ApiTest {
                     exchange.getResponseHeaders().add("Set-Cookie", "session=two; HttpOnly");
                     answer = "{\"access_token\":\"renewed\",\"expires_in\":600}";
                 }
+                case "schematic/demo/dbpanels/12/new-record" -> {
+                    actions.add("new-record");
+                    answer = """
+                            {"dados":{"registro":{"NR_SEQUENCIA":89,"CD_OWNER":"0012","DEFAULT_FIELD":"S"},"paramsByName":{"fromTasy":true}}}
+                            """;
+                }
+                case "schematic/demo/dbpanels/12/persist" -> {
+                    actions.add("persist");
+                    inserted = body;
+                    answer = "{\"dados\":{}}";
+                }
+                case "schematic/demo/dbpanels/12/datasource" -> {
+                    actions.add("datasource");
+                    answer = """
+                            {"dados":[{"NR_SEQUENCIA":{"value":89},"CD_OWNER":"0012","NR_TYPE":2,"FILE":"%s"}]}
+                            """.formatted(reread);
+                }
                 case "files" -> {
+                    actions.add("files");
                     posts.incrementAndGet();
                     headers = exchange.getRequestHeaders();
                     form = body;
@@ -123,6 +163,7 @@ class ApiTest {
         }
     }
 
+    @MockitoBean OracleMetadata oracle;
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper mapper;
 
@@ -130,6 +171,14 @@ class ApiTest {
     void reset() {
         reply = "{\"file\":\"" + PATH + "\"}";
         code = 200;
+        actions.clear();
+        reread = FINAL;
+        List<Column> fields = List.of(new Column("CD_OWNER", "VARCHAR2", 10, "S", "S"),
+                new Column("NR_TYPE", "NUMBER", 0, "S", "S"));
+        when(oracle.find(22, "FILE")).thenReturn(List.of(new Entry(22, 12, "FILE", 32, "demo", 30,
+                "DOCS", "TEST_FILES", 255, fields)));
+        when(oracle.find(23, "FILE")).thenReturn(List.of(new Entry(23, 12, "FILE", 32, "demo", 30,
+                "DOCS", null, 255, fields)));
     }
 
     @AfterAll
@@ -138,6 +187,83 @@ class ApiTest {
         Files.deleteIfExists(folder.resolve("creds.yml"));
         Files.deleteIfExists(folder.resolve("users.yml"));
         Files.deleteIfExists(folder);
+    }
+
+    private ResultActions contextCall(String route, Map<String, Object> input) throws Exception {
+        return mvc.perform(post(BASE + "/" + route).header("X-API-Key", KEY)
+                .contentType("application/json").content(mapper.writeValueAsBytes(input)));
+    }
+
+    @Test
+    void lookupResolvesPanelAndStorageWithoutUpload() throws Exception {
+        contextCall("lookup", Map.of("viewCode",22,"attribute","FILE")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.panelCode").value(12)).andExpect(jsonPath("$.storageName").value("TEST_FILES"))
+                .andExpect(jsonPath("$.tasyUser").value("simulated")).andExpect(jsonPath("$.fkAttribute").value("CD_OWNER"))
+                .andExpect(jsonPath("$.canPersist").value(true));
+        contextCall("lookup", Map.of("viewCode",23,"attribute","FILE")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.canPersist").value(false));
+        contextCall("lookup", Map.of("viewCode",55,"attribute","FILE")).andExpect(status().isForbidden());
+        assertThat(actions).isEmpty();
+    }
+
+    @Test
+    void lookupQueriesAgainAndRejectsStaleResultsOnDatabaseFailure() throws Exception {
+        var input = Map.<String, Object>of("viewCode", 22, "attribute", "FILE");
+        contextCall("lookup", input).andExpect(status().isOk()).andExpect(jsonPath("$.source").value("ORACLE"));
+        doThrow(Failure.ORACLE_UNREACHABLE.error()).when(oracle).find(22, "FILE");
+        contextCall("lookup", input).andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.errorCode").value("ORACLE_UNREACHABLE"))
+                .andExpect(jsonPath("$.storageName").doesNotExist());
+        verify(oracle, times(2)).find(22, "FILE");
+        assertThat(actions).isEmpty();
+    }
+
+    private Map<String,Object> attachment() {
+        return new HashMap<>(Map.of("viewCode",22,"attribute","FILE","fk","0012",
+                "additionalFields",Map.of("NR_TYPE",2),"fileName","doc.txt","contentType","text/plain","base64","SGVsbG8="));
+    }
+
+    @Test
+    void insertReturnsOnlyTheConfirmedFile() throws Exception {
+        reply = mapper.writeValueAsString(List.of(TEMP));
+        contextCall("attachments",attachment()).andExpect(status().isOk())
+                .andExpect(jsonPath("$.sequence").value(89)).andExpect(jsonPath("$.storagePath").value(FINAL));
+        assertThat(actions).containsExactly("new-record","files","persist","datasource");
+        var body = mapper.readTree(inserted);
+        assertThat(body.at("/registro/CD_OWNER").asText()).isEqualTo("0012");
+        assertThat(body.at("/registro/NR_TYPE").intValue()).isEqualTo(2);
+        assertThat(body.at("/registro/DEFAULT_FIELD").asText()).isEqualTo("S");
+        assertThat(body.at("/registro/FILE").asText()).isEqualTo(TEMP);
+        assertThat(body.at("/attachedFile/FILE/stored").asText()).isEqualTo(TEMP);
+        assertThat(body.at("/registroOld/_NEW_RECORD").asBoolean()).isTrue();
+        assertThat(body.path("tableName").asText()).isEqualTo("DOCS");
+        assertThat(form).doesNotContain("TEST_FILES","CD_OWNER","nm_storage","ds_valores");
+    }
+
+    @Test
+    void invalidLinkIsRejectedBeforeAnyPanelAction() throws Exception {
+        var data = attachment();
+        data.put("viewCode",23);
+        contextCall("attachments", data).andExpect(status().isForbidden());
+        data.put("viewCode",22);
+        for (var fields : List.of(Map.of(), Map.of("FILE","intruso"),Map.of("NR_TYPE",0),Map.of("NR_TYPE",2,"CD_OWNER","2"))) {
+            data.put("additionalFields", fields);
+            contextCall("attachments",data).andExpect(status().isUnprocessableEntity());
+        }
+        data = attachment();
+        data.put("fk","0013");
+        contextCall("attachments", data).andExpect(status().isBadGateway());
+        assertThat(actions).containsExactly("new-record");
+    }
+
+    @Test
+    void noRepostWhenDestinationIsUnconfirmed() throws Exception {
+        reply = mapper.writeValueAsString(List.of(TEMP));
+        reread = TEMP;
+        contextCall("attachments",attachment()).andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.errorCode").value("TASY_PERSIST_UNCONFIRMED"))
+                .andExpect(jsonPath("$.storagePath").doesNotExist());
+        assertThat(actions).containsExactly("new-record","files","persist","datasource");
     }
 
     private ResultActions send(int view, Integer panel, String attr, String encoded) throws Exception {

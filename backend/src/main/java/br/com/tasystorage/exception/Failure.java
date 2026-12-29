@@ -10,6 +10,9 @@ public enum Failure {
     INVALID_API_KEY(401, "API Key ausente ou inválida."),
     ACCESS_DENIED(403, "Integração sem permissão para este contexto."),
     INVALID_STORAGE_CONTEXT(422, "Contexto de armazenamento inválido."),
+    INVALID_ATTACHMENT_FIELDS(422, "Verifique o valor da FK e os campos adicionais permitidos para a visão."),
+    TASY_NEW_RECORD_FAILED(502, "O Tasy não preparou o registro para o vínculo informado. Confira acesso, visão e FK."),
+    TASY_PERSIST_UNCONFIRMED(502, "Inclusão sem confirmação. Confira o registro no Tasy antes de reenviar."),
     TASY_AUTHENTICATION_FAILED(502, "Falha de autenticação no Tasy."),
     TASY_CREDENTIALS_UNAVAILABLE(503, "Confira o arquivo externo de credenciais do Tasy."),
     TASY_PASSWORD_EXPIRED(502, "A senha do usuário técnico expirou."),
@@ -18,6 +21,9 @@ public enum Failure {
     STORAGE_DESTINATION_UNCONFIRMED(502, "Não foi possível confirmar o destino definitivo no Tasy."),
     SERVICE_UNAVAILABLE(503, "Serviço temporariamente indisponível."),
     TASY_TIMEOUT(504, "Tempo limite do Tasy excedido. Verifique o resultado antes de reenviar."),
+    ORACLE_CONFIGURATION(503, "Verifique a configuração Oracle da OPS_Projetos."),
+    ORACLE_UNREACHABLE(503, "Oracle da OPS_Projetos inacessível. Confira a VPN e o endereço do banco."),
+    ORACLE_QUERY_FAILED(502, "Falha na consulta de metadados do Storage no Oracle da OPS_Projetos."),
     INTERNAL_ERROR(500, "Não foi possível concluir a operação.");
 
     public final int status;

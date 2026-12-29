@@ -6,6 +6,7 @@ import {
   Loader2,
   Plug,
   SlidersHorizontal,
+  Search,
   Wifi,
 } from 'lucide-react'
 import { useState } from 'react'
@@ -33,6 +34,12 @@ export function Settings({
   checkSession,
   context,
   update,
+  lookup,
+  destination,
+  lookupError,
+  searching,
+  persist,
+  togglePersist,
   json,
 }) {
   const [visible, toggle] = useState(false)
@@ -94,33 +101,131 @@ export function Settings({
           <p>Os campos de contexto serão lidos diretamente do JSON.</p>
         ) : (
           <>
-            <div className="pair">
-              <Field
-                label="Painel"
-                optional
-                inputMode="numeric"
-                placeholder="Código"
-                value={context.panelCode}
-                onChange={(e) =>
-                  update('panelCode', e.target.value.replace(/\D/g, ''))
-                }
-              />
-              <Field
-                label="Visão"
-                inputMode="numeric"
-                placeholder="Código"
-                value={context.viewCode}
-                onChange={(e) =>
-                  update('viewCode', e.target.value.replace(/\D/g, ''))
-                }
-              />
-            </div>
+            <Field
+              label="Visão"
+              inputMode="numeric"
+              placeholder="Código"
+              value={context.viewCode}
+              onChange={(e) =>
+                update('viewCode', e.target.value.replace(/\D/g, ''))
+              }
+            />
             <Field
               label="Atributo"
               placeholder="Nome do atributo"
               value={context.attribute}
-              onChange={(e) => update('attribute', e.target.value)}
+              onChange={(e) =>
+                update('attribute', e.target.value.trim().toUpperCase())
+              }
             />
+            <button
+              type="button"
+              className="connect"
+              onClick={lookup}
+              disabled={!context.viewCode || !context.attribute || searching}
+            >
+              {searching ? <Loader2 className="spin" /> : <Search />}
+              {searching ? 'Buscando…' : 'Buscar Storage'}
+            </button>
+            {lookupError && (
+              <p role="alert" className="bad">
+                {lookupError}
+              </p>
+            )}
+            {destination && (
+              <section className="lookup" role="status">
+                <strong>
+                  {destination.storageName || 'Sem Storage configurado'}
+                </strong>
+                <span>{destination.tableName}</span>
+                <span>
+                  Painel {destination.panelCode} · {destination.tasyUser}
+                </span>
+                <span>FK · {destination.fkAttribute}</span>
+                {!persist && destination.additionalFields?.length > 0 && (
+                  <span>
+                    Campos adicionais ·{' '}
+                    {destination.additionalFields
+                      .map(
+                        (field) =>
+                          field.name +
+                          (field.required === 'S'
+                            ? ' (obrigatório)'
+                            : ' (opcional)'),
+                      )
+                      .join(', ')}
+                  </span>
+                )}
+                <small>
+                  {destination.authenticated
+                    ? 'Oracle · OPS_Projetos · sessão autenticada no Tasy'
+                    : 'Oracle · OPS_Projetos · não foi possível validar a sessão do Tasy.'}
+                </small>
+                {destination.canPersist ? (
+                  <label className="bind-option">
+                    <input
+                      type="checkbox"
+                      checked={persist}
+                      onChange={(e) => togglePersist(e.target.checked)}
+                    />
+                    Vincular e salvar no Tasy
+                  </label>
+                ) : (
+                  <small>
+                    {!destination.authenticated
+                      ? 'Valide a sessão do Tasy e busque o Storage novamente.'
+                      : destination.storageName
+                        ? 'Esta chave permite apenas consultar o destino.'
+                        : 'A visão precisa de um Storage ativo para inclusão.'}
+                  </small>
+                )}
+              </section>
+            )}
+            {persist && destination && (
+              <>
+                <Field
+                  label={'FK · ' + destination.fkAttribute}
+                  autoComplete="off"
+                  placeholder="Valor do registro pai"
+                  value={context.fk || ''}
+                  onChange={(e) => update('fk', e.target.value)}
+                />
+                {destination.additionalFields.map((col) => (
+                  <Field
+                    key={col.name}
+                    label={col.name}
+                    optional={col.required !== 'S'}
+                    autoComplete="off"
+                    value={context.additionalFields?.[col.name] || ''}
+                    onChange={(e) =>
+                      update('additionalFields', {
+                        ...context.additionalFields,
+                        [col.name]: e.target.value,
+                      })
+                    }
+                  />
+                ))}
+              </>
+            )}
+            {!persist && !destination && (
+              <details className="manual-panel">
+                <summary>Painel do Tasy (avançado)</summary>
+                <p>
+                  Código interno da tela. A busca identifica o painel pela visão
+                  e pelo atributo.
+                </p>
+                <Field
+                  label="Painel"
+                  optional
+                  inputMode="numeric"
+                  placeholder="Para envio avulso"
+                  value={context.panelCode}
+                  onChange={(e) =>
+                    update('panelCode', e.target.value.replace(/\D/g, ''))
+                  }
+                />
+              </details>
+            )}
           </>
         )}
       </section>

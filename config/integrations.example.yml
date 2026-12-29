@@ -3,8 +3,8 @@ integrations:
   - name: TESTES
     enabled: false
     api-key-hash: ""
-    allowed-views: [95507]
-    allowed-panels: [1088627]
+    allowed-views: [95507, 10025465]
+    allowed-panels: [1088627, 10012985]
     allowed-attributes: [DS_ARQUIVO]
   - name: AUTCOM
     enabled: false
@@ -21,3 +21,17 @@ destinations:
     # feature-code: 1306
     standalone-confirmed: false
     path-prefix: "tasy-storage://exemplo.invalid/arquivos/"
+
+# O Oracle fornece o destino. Escrita desabilitada por padrão.
+# Para manter somente o upload anterior, omita a seção attachments.
+attachments:
+  - view-code: 95507
+    attribute: DS_ARQUIVO
+    fk-attribute: NR_SEQ_ANALISE
+    active-feature-code: 1284
+    writers: []
+  - view-code: 10025465
+    attribute: DS_ARQUIVO
+    fk-attribute: CD_PESSOA_FISICA
+    additional-fields: [NR_SEQ_DOCUMENTO, DS_TITULO]
+    writers: []

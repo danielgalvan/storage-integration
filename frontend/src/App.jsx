@@ -20,10 +20,17 @@ import {
 import { Field, FilePicker, Settings } from './Form'
 import Preview from './Preview'
 import Result from './Result'
-import { baseUrl, callApi, loadTestKey, testSession } from './api'
+import {
+  baseUrl,
+  callApi,
+  lookupStorage,
+  loadTestKey,
+  testSession,
+} from './api'
 import {
   defaultLimit,
   emptyContext,
+  attachmentFields,
   emptyFile,
   checkContext,
   makePayload,
@@ -38,7 +45,6 @@ const tabs = [
   ['Arquivo local', FileUp],
   ['JSON', Braces],
 ]
-const endpoint = '/api/v1/storage/upload'
 
 function Indicator({ label, value }) {
   return (
@@ -85,9 +91,21 @@ export default function App() {
   const [status, setStatus] = useState({})
   const [context, setContext] = useState(emptyContext)
   const [mode, setMode] = useState(0)
+  const [destination, setDestination] = useState(null)
+  const [lookupError, setLookupError] = useState('')
+  const [persist, setPersist] = useState(false)
   const [manual, setManual] = useState(emptyFile)
   const [local, setLocal] = useState(emptyFile)
   const [raw, setRaw] = useState('')
+  const needsLookup =
+    mode !== 2 && !destination && !context.panelCode && context.viewCode && context.attribute
+  const endpoint =
+    '/api/v1/storage/' +
+    (needsLookup
+      ? 'lookup'
+      : destination || (mode === 2 && /"fk"\s*:/.test(raw))
+        ? 'attachments'
+        : 'upload')
   const [checked, setChecked] = useState(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
@@ -114,7 +132,37 @@ export default function App() {
     clearFeedback()
     setManual({ ...manual, [key]: value })
   }
+  function clearDestination() {
+    setDestination(null)
+    setLookupError('')
+    setPersist(false)
+    setContext(({ viewCode, attribute }) => ({
+      ...emptyContext,
+      viewCode,
+      attribute,
+    }))
+    setResult(null)
+  }
+  function lookup() {
+    action('lookup', async () => {
+      clearDestination()
+      clearFeedback()
+      try {
+        const data = {
+          viewCode: Number(context.viewCode),
+          attribute: context.attribute,
+        }
+        checkContext(data)
+        const res = await lookupStorage(url, secret, data)
+        if (!res.ok) throw Error(res.data.message)
+        setDestination(res.data)
+      } catch (err) {
+        setLookupError(err.message)
+      }
+    })
+  }
   function reset() {
+    clearDestination()
     clearFeedback()
     setManual(emptyFile)
     setLocal(emptyFile)
@@ -135,7 +183,10 @@ export default function App() {
     }
   }
   function payload() {
-    return mode === 2 ? parseJson(raw) : makePayload(file, context)
+    if (mode === 2) return parseJson(raw)
+    const data = makePayload(file, context)
+    if (persist) return { ...data, ...attachmentFields(context, destination) }
+    return data
   }
   function validate(data, show = false) {
     const validation = inspect(data, max, show)
@@ -220,6 +271,13 @@ export default function App() {
       const data = payload()
       checkContext(data)
       validate(data)
+      if (
+        data.fk != null &&
+        !window.confirm(
+          'Incluir o anexo no registro vinculado no Tasy? Essa ação grava um novo registro.',
+        )
+      )
+        return
       const res = await callApi(url, secret, data)
       setResult(res)
       setStatus((s) => ({
@@ -279,6 +337,7 @@ export default function App() {
           <Settings
             url={url}
             setUrl={(v) => {
+              clearDestination()
               setUrl(v)
               setSecret('')
               setStatus({})
@@ -286,6 +345,7 @@ export default function App() {
             }}
             secret={secret}
             setSecret={(v) => {
+              clearDestination()
               setSecret(v)
               setStatus({})
             }}
@@ -293,9 +353,26 @@ export default function App() {
             connect={connect}
             checkSession={checkSession}
             context={context}
+            lookup={lookup}
+            destination={destination}
+            lookupError={lookupError}
+            searching={busy === 'lookup'}
+            persist={persist}
+            togglePersist={(v) => {
+              setPersist(v)
+              setResult(null)
+            }}
             json={mode === 2}
             update={(k, v) => {
-              setContext({ ...context, [k]: v })
+              if (k === 'viewCode' || k === 'attribute') {
+                clearDestination()
+                setContext({
+                  ...emptyContext,
+                  viewCode: context.viewCode,
+                  attribute: context.attribute,
+                  [k]: v,
+                })
+              } else setContext({ ...context, [k]: v })
               setResult(null)
             }}
           />
@@ -309,6 +386,7 @@ export default function App() {
                       key={title}
                       aria-selected={mode === i}
                       onClick={() => {
+                        if (i === 2 || mode === 2) clearDestination()
                         setMode(i)
                         clearFeedback()
                       }}
@@ -414,7 +492,7 @@ export default function App() {
                       Copiar Base64
                     </button>
                     <button
-                      disabled={!hasContent}
+                      disabled={!hasContent || Boolean(destination && !persist)}
                       className="text"
                       onClick={() =>
                         action('copy', () =>
@@ -449,7 +527,11 @@ export default function App() {
                   <Eye />
                   Visualizar
                 </button>
-                <button className="primary" onClick={send}>
+                <button
+                  className="primary"
+                  disabled={Boolean(destination && !persist)}
+                  onClick={needsLookup ? lookup : send}
+                >
                   {busy === 'upload' ? (
                     <>
                       <Loader2 className="spin" />
@@ -458,7 +540,11 @@ export default function App() {
                   ) : (
                     <>
                       <Send />
-                      Enviar ao Storage
+                      {needsLookup
+                        ? 'Consultar destino'
+                        : endpoint.endsWith('/attachments')
+                          ? 'Incluir anexo no Tasy'
+                          : 'Enviar ao Storage'}
                     </>
                   )}
                 </button>

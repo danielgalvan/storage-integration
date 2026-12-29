@@ -6,6 +6,7 @@
 .env.*
 !.env.example
 **/integrations.yml
+**/oracle.env
 **/api-key.txt
 **/tasy-credentials.yml
 **/tasy-connection.yml

@@ -24,9 +24,10 @@ const click = (text) => fireEvent.click(screen.getByText(text))
 function setup() {
   render(<App />)
   fill('API Key', 'simulated')
-  fill(/Painel/, '5')
+  fireEvent.click(screen.getByText('Painel do Tasy (avançado)'))
   fill('Visão', '17')
   fill('Atributo', 'FILE')
+  fill(/Painel/, '5')
   fill('Nome do arquivo', data.fileName)
   fill('Tipo MIME', data.contentType)
   fill('Conteúdo Base64', data.base64)
@@ -278,4 +279,69 @@ it('testa a sessão apenas por ação explícita e sem incluir arquivo', async (
   expect(url).toMatch(/\/storage\/test-session$/)
   expect(options.method).toBe('POST')
   expect(options.body).toBeUndefined()
+})
+
+it('consulta visão e atributo sem mandar o arquivo e limpa o destino ao editar', async () => {
+  const fetcher = vi.fn().mockResolvedValue({
+    status: 200,
+    ok: true,
+    json: async () => ({
+      success: true,
+      panelCode: 12,
+      viewCode: 17,
+      attribute: 'FILE',
+      tableName: 'DOCS',
+      storageName: 'PERSON_FILES',
+      fkAttribute: 'CD_OWNER',
+      tasyUser: 'integracoes',
+      additionalFields: [{ name: 'NR_TYPE', type: 'NUMBER', required: 'S' }],
+      authenticated: true,
+      canPersist: true,
+    }),
+  })
+  vi.stubGlobal('fetch', fetcher)
+  render(<App />)
+  fill('API Key', 'simulated')
+  fill('Visão', '17')
+  fill('Atributo', 'file')
+  click('Buscar Storage')
+  await screen.findByText('PERSON_FILES')
+  expect(fetcher).toHaveBeenCalledTimes(1)
+  const [url, options] = fetcher.mock.calls[0]
+  expect(url).toMatch(/\/storage\/lookup$/)
+  expect(JSON.parse(options.body)).toEqual({ viewCode: 17, attribute: 'FILE' })
+  expect(screen.getByText(/Oracle · OPS_Projetos · sessão autenticada no Tasy/)).toBeTruthy()
+  expect(screen.getByText(/Painel 12 · integracoes/)).toBeTruthy()
+  expect(screen.getByText(/NR_TYPE \(obrigatório\)/)).toBeTruthy()
+  const save = screen.getByRole('button', { name: 'Incluir anexo no Tasy' })
+  expect(save.disabled).toBe(true)
+  click('Vincular e salvar no Tasy')
+  expect(save.disabled).toBe(false)
+  fill('FK · CD_OWNER', '0012')
+  fill('NR_TYPE', '4')
+  fill('Visão', '18')
+  expect(screen.queryByText('PERSON_FILES')).toBeNull()
+  expect(screen.queryByLabelText('FK · CD_OWNER')).toBeNull()
+})
+
+it('busca o painel antes de enviar e impede o upload avulso quando a chave só consulta', async () => {
+  const fetcher = vi.fn().mockResolvedValue({
+    status: 200,
+    ok: true,
+    json: async () => ({
+      success: true,
+      authenticated: true,
+      canPersist: false,
+      storageName: 'DOCS',
+      additionalFields: [],
+    }),
+  })
+  vi.stubGlobal('fetch', fetcher)
+  setup()
+  fill(/Painel/, '')
+  click('Consultar destino')
+  await screen.findByText('Esta chave permite apenas consultar o destino.')
+  click('Incluir anexo no Tasy')
+  expect(fetcher).toHaveBeenCalledTimes(1)
+  expect(fetcher.mock.calls[0][0]).toMatch(/\/storage\/lookup$/)
 })

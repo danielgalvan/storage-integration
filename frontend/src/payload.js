@@ -9,6 +9,22 @@ export const formats = {
 }
 export const defaultLimit = 20 * 1024 * 1024
 export const emptyFile = { fileName: '', contentType: '', base64: '' }
+export function attachmentFields(context, destination) {
+  const fk = context.fk?.trim()
+  if (!fk) throw Error('Informe a FK do registro pai.')
+  const fields = {}
+  for (const col of destination.additionalFields) {
+    const value = context.additionalFields?.[col.name]?.trim()
+    if (value) fields[col.name] = value
+    else if (col.required === 'S')
+      throw Error('Informe o campo ' + col.name + '.')
+  }
+  return {
+    fk,
+    ...(Object.keys(fields).length ? { additionalFields: fields } : {}),
+  }
+}
+
 export const emptyContext = { panelCode: '', viewCode: '', attribute: '' }
 
 export function sizeLabel(bytes) {
@@ -42,7 +58,11 @@ export function parseJson(raw) {
     typeof data !== 'object' ||
     Array.isArray(data) ||
     Object.keys(data).some(
-      (k) => !Object.hasOwn({ ...emptyContext, ...emptyFile }, k),
+      (k) =>
+        !Object.hasOwn(
+          { ...emptyContext, ...emptyFile, fk: null, additionalFields: null },
+          k,
+        ),
     ) ||
     ['fileName', 'contentType', 'base64', 'attribute'].some(
       (k) => typeof data[k] !== 'string',
@@ -51,6 +71,21 @@ export function parseJson(raw) {
     throw Error('Estrutura inválida. Confira os campos da requisição.')
   }
   checkContext(data)
+  if (Object.hasOwn(data, 'fk') || Object.hasOwn(data, 'additionalFields')) {
+    if (
+      data.panelCode != null ||
+      !['number', 'string'].includes(typeof data.fk) ||
+      !String(data.fk).trim() ||
+      (data.additionalFields !== undefined &&
+        (!data.additionalFields ||
+          typeof data.additionalFields !== 'object' ||
+          Array.isArray(data.additionalFields)))
+    ) {
+      throw Error(
+        'Informe a FK e os campos adicionais do anexo. O painel será resolvido pela visão.',
+      )
+    }
+  }
   return data
 }
 

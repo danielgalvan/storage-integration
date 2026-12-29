@@ -6,7 +6,10 @@ create or replace procedure enviar_arquivo_storage (
     ds_mime_type_p  in  varchar2,
     ds_base64_p     in  clob,
     ds_caminho_p    out varchar2,
-    ds_erro_p       out varchar2
+    ds_erro_p       out varchar2,
+    ie_persistir_p  in  varchar2 default 'N',
+    vl_fk_p         in  varchar2 default null,
+    ds_campos_p     in  varchar2 default null
 ) authid current_user is
     ds_url_w          varchar2(4000);
     ds_chave_w        varchar2(4000);
@@ -75,17 +78,45 @@ begin
         return;
     end if;
 
-    -- O Oracle serializa diretamente em al32utf8. O tamanho do blob é em bytes.
-    select json_object(
-               'panelCode' value cd_painel_p,
-               'viewCode' value cd_visao_p,
-               'attribute' value ds_atributo_p,
-               'fileName' value nm_arquivo_p,
-               'contentType' value ds_mime_type_p,
-               'base64' value ds_base64_p
-               returning blob)
-      into ds_corpo_w
-      from dual;
+    if ie_persistir_p = 'S' then
+        if trim(vl_fk_p) is null or cd_painel_p is not null then
+            ds_erro_p := 'Para vincular, informe a FK e deixe o painel nulo.';
+            return;
+        end if;
+        if ds_campos_p is not null and (substr(ltrim(ds_campos_p), 1, 1) <> '{'
+           or ds_campos_p is not json strict with unique keys) then
+            ds_erro_p := 'Os campos adicionais devem formar um objeto JSON com chaves únicas.';
+            return;
+        end if;
+        ds_url_w := regexp_replace(ds_url_w, '/upload$', '/attachments');
+        select json_object(
+                   'viewCode' value cd_visao_p,
+                   'attribute' value ds_atributo_p,
+                   'fk' value vl_fk_p,
+                   'additionalFields' value nvl(ds_campos_p, '{}') format json,
+                   'fileName' value nm_arquivo_p,
+                   'contentType' value ds_mime_type_p,
+                   'base64' value ds_base64_p
+                   returning blob)
+          into ds_corpo_w
+          from dual;
+    elsif ie_persistir_p = 'N' and vl_fk_p is null and ds_campos_p is null then
+        -- O Oracle serializa diretamente em al32utf8. O tamanho do blob é em bytes.
+        select json_object(
+                   'panelCode' value cd_painel_p,
+                   'viewCode' value cd_visao_p,
+                   'attribute' value ds_atributo_p,
+                   'fileName' value nm_arquivo_p,
+                   'contentType' value ds_mime_type_p,
+                   'base64' value ds_base64_p
+                   returning blob)
+          into ds_corpo_w
+          from dual;
+
+    else
+        ds_erro_p := 'Informe S para vincular ou N para envio independente sem FK e campos adicionais.';
+        return;
+    end if;
 
     qt_bytes_w := dbms_lob.getlength(ds_corpo_w);
     dbms_lob.createtemporary(ds_resposta_w, true, dbms_lob.call);

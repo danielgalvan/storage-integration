@@ -708,3 +708,42 @@ dialog canvas {
     min-height: 190px;
   }
 }
+.manual-panel summary {
+  cursor: pointer;
+  font-size: 0.82rem;
+  color: #546584;
+}
+.manual-panel[open] summary,
+.manual-panel p {
+  margin-bottom: 10px;
+}
+.lookup {
+  display: grid;
+  gap: 7px;
+  font-size: 0.83rem;
+  overflow-wrap: anywhere;
+  padding: 14px;
+  border-radius: 10px;
+  color: #213859;
+  background: #f3f5ff;
+  border: 1px solid #dce1ff;
+}
+.lookup strong {
+  color: #4239c5;
+  font-size: 0.94rem;
+}
+.lookup small {
+  color: #465975;
+  line-height: 1.45;
+}
+.settings .bind-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.settings .bind-option input {
+  width: 16px;
+  height: 16px;
+  accent-color: #5142db;
+}

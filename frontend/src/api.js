@@ -43,7 +43,16 @@ export async function loadTestKey(url) {
 }
 
 export function callApi(url, key, payload) {
-  return request(url, key, payload ? 'upload' : 'status', payload)
+  return request(
+    url,
+    key,
+    payload ? (payload.fk != null ? 'attachments' : 'upload') : 'status',
+    payload,
+  )
+}
+
+export function lookupStorage(url, key, { viewCode, attribute }) {
+  return request(url, key, 'lookup', { viewCode, attribute })
 }
 
 export function testSession(url, key) {
@@ -70,9 +79,11 @@ async function request(url, key, route, payload) {
     })
   } catch {
     throw Error(
-      payload
-        ? 'Sem resposta da API. Verifique o resultado antes de reenviar.'
-        : 'Verifique a URL, a rede e a configuração de CORS.',
+      route === 'lookup'
+        ? 'Falha de conexão ao consultar o Storage.'
+        : payload
+          ? 'Sem resposta da API. Verifique o resultado antes de reenviar.'
+          : 'Verifique a URL, a rede e a configuração de CORS.',
     )
   }
   let data

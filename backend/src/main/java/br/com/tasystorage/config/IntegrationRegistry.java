@@ -23,11 +23,15 @@ public class IntegrationRegistry {
     public record Destination(int viewCode, Integer panelCode, String attribute, Integer featureCode,
                               boolean standaloneConfirmed, String pathPrefix) {}
     private record Context(int view, Integer panel, String attribute) {}
-    private record Registry(List<Consumer> integrations, List<Destination> destinations) {}
+    private record Registry(List<Consumer> integrations, List<Destination> destinations, List<AttachmentCatalog.Rule> attachments) {}
+    private final AttachmentCatalog attachments;
 
-    public IntegrationRegistry(StorageSettings settings) {
+    public AttachmentCatalog attachments() { return attachments; }
+
+    public IntegrationRegistry(StorageSettings settings, OracleMetadata oracle) {
         try {
             Registry registry = YamlFiles.read(settings.integrationsFile(), Registry.class);
+            attachments = new AttachmentCatalog(oracle, registry.attachments());
             consumers = registry.integrations().stream().filter(Consumer::enabled).toList();
             Set<String> names = new HashSet<>();
             Set<String> hashes = new HashSet<>();

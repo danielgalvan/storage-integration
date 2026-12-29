@@ -4,6 +4,42 @@
 
 O backend lê o cadastro de `integracoes` em `tasy-credentials.yml` a cada novo login. A [configuração de desenvolvimento](instalacao.md) mantém esse arquivo fora do Git. O teste de conexão consulta o endereço público `/resources/public/system/info`. O teste de sessão obtém ou reutiliza uma sessão autenticada sem gravar arquivos.
 
+## Anexos vinculados
+
+Em **Buscar Storage**, informe visão e atributo. O painel é o código interno da tela usado para preparar e salvar o registro. A API resolve esse código no Oracle da OPS_Projetos em cada requisição. A busca usa a API Key do consumidor e verifica a sessão técnica de `integracoes`. Uma sessão válida indica que o usuário conseguiu autenticar. A permissão de inclusão depende também das regras locais e dos acessos do usuário no painel.
+
+### Consulta por visão e atributo
+
+1. Configure a [conexão de leitura](instalacao.md#consulta-de-storage). O [SQL da API](../backend/src/main/resources/consultar-storage.sql) recebe o código da visão e o atributo como parâmetros JDBC. A tabela vem de `TABELA_VISAO` e o destino de `TABELA_VISAO_ATRIBUTO.DS_VALORES`. A consulta verifica a existência de Storage ativo com caminho gravável.
+2. Em [integrations.yml](../config/integrations.example.yml), libere a visão, o painel e o atributo para o consumidor. Em `attachments`, selecione a FK por `fk-attribute` quando houver várias e liste em `additional-fields` os demais campos permitidos, incluindo as outras FKs obrigatórias. Se a visão corresponder a vários painéis, defina `panel-code` na regra. A configuração exige um único painel por visão e atributo.
+3. Use `writers: []` para consulta. Para autorizar inclusão em homologação, informe em `writers` o nome do consumidor da API que pode criar registros naquele destino. Reinicie a API após editar as regras. A tela pede confirmação antes de salvar. O controle de escrita vale também para chamadas HTTP diretas.
+
+### Chamadas com X-API-Key
+
+Envie `POST /api/v1/storage/lookup` com JSON usando os campos abaixo.
+
+```json
+{"viewCode":10025465,"attribute":"DS_ARQUIVO"}
+```
+
+`storageName` vem do Oracle e `source` retorna `ORACLE`. A resposta inclui `panelCode`, `tableName`, `fkAttribute`, `additionalFields`, `tasyUser`, `authenticated` e `canPersist`. Em indisponibilidade ou timeout do Tasy, a consulta pode retornar HTTP 200 com os dois indicadores em `false`.
+
+Para criar um vínculo, envie `POST /api/v1/storage/attachments` com o valor da chave pai em `fk`. Preserve os zeros à esquerda de chaves textuais. O exemplo usa valores fictícios que devem ser substituídos por identificadores válidos de homologação.
+
+```json
+{
+  "viewCode": 10025465,
+  "attribute": "DS_ARQUIVO",
+  "fk": "0000000001",
+  "additionalFields": {"NR_SEQ_DOCUMENTO": 1, "DS_TITULO": "Teste"},
+  "fileName": "teste.txt",
+  "contentType": "text/plain",
+  "base64": "VGVzdGU="
+}
+```
+
+Para a visão de análise da Auditoria, informe a sequência da análise em `fk` e omita `additionalFields`. O servidor prepara o registro com `new-record`, envia o arquivo por `/resources/files`, executa `persist` com o atributo e `attachedFile` e relê o vínculo por `datasource`. O sucesso exige a sequência, a FK, os campos enviados e a URI definitiva do Storage previsto. Em `TASY_PERSIST_UNCONFIRMED`, consulte o vínculo no Tasy antes de reenviar. Uma falha de releitura pode ocorrer depois da inclusão.
+
 ## Evidências do projeto Java auditoria
 
 O cliente usa uma URL por ambiente, incluindo `/TasyAppServer`. As rotas abaixo são relativas a essa base.
@@ -12,7 +48,7 @@ O cliente usa uma URL por ambiente, incluindo `/TasyAppServer`. As rotas abaixo 
 - `TasyAuthClient.refresh` envia refreshToken e accessToken a `POST /resources/public/security/oauth/refresh`, com Origin, Referer, contexto funcional, cookies da sessão, Authorization no cookie com `BEARER+` e, se disponível, crsftoken e xsrf-token. A renovação pode atualizar cookies e preservar o refresh_token anterior.
 - `TasyAttachmentClient.upload` envia apenas a parte `file` via `POST /resources/files`, com filename, MIME, Authorization BEARER, Origin, Referer e cookies. No fluxo de ocorrência acrescenta `feature-code`. O retorno lido é uma string JSON, o primeiro elemento de uma lista ou o campo `file` ou `stored`. O esquema observado é `tasy-storage://`.
 - `addAnalysisFile` chama antes `/resources/schematic/{route}/dbpanels/{panelCode}/new-record?view-code={viewCode}`. Em seguida faz upload e chama `persist` no mesmo painel com a URI no atributo do registro e em `attachedFile`. A rota, o painel, a visão, a tabela e os códigos funcionais pertencem ao fluxo de negócio. O critério aparece na consulta de registros. Esses campos não foram observados como parâmetros do multipart.
-- `AuditAttachmentService` consulta anexos já vinculados no Oracle. `OccurrenceAttachmentService` passa a URI do upload para uma rotina PL/SQL, confirma a transação e tenta excluir o arquivo se ocorrer falha. A V1 não reproduz essas operações.
+- `AuditAttachmentService` consulta anexos já vinculados no Oracle. `OccurrenceAttachmentService` passa a URI do upload para uma rotina PL/SQL, confirma a transação e tenta excluir o arquivo se ocorrer falha. A API usa o fluxo de painel da análise para os anexos vinculados.
 
 ## Teste direto na OPS_Projetos em 26/12/2026
 
@@ -25,7 +61,7 @@ O cliente usa uma URL por ambiente, incluindo `/TasyAppServer`. As rotas abaixo 
 | Leitura da mesma URI após nova autenticação, com token diferente | HTTP 404 cerca de quatro segundos após o envio |
 | Consulta somente de leitura por `CD_UUID` em `TASY.FILE_STORAGE_PATH` | Uma correspondência com `NM_STORAGE = TEMP` e `IE_DRIVER = local` |
 
-O cadastro do UUID confirma o destino temporário. O 404 indica indisponibilidade na segunda sessão. O teste não determina quando ocorreu a limpeza física, nem se a nova sessão foi a causa da indisponibilidade. A verificação foi pontual, fora da API. Não há conexão Oracle no backend.
+O cadastro do UUID confirma o destino temporário. O 404 indica indisponibilidade na segunda sessão. O teste não determina quando ocorreu a limpeza física, nem se a nova sessão foi a causa da indisponibilidade. A verificação foi pontual, fora da API. A consulta atual de metadados usa JDBC.
 
 ## Visão `10025465` e campo `DS_ARQUIVO` na OPS_Projetos em 28/12/2026
 
