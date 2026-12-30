@@ -13,7 +13,13 @@ import {
 import { useState } from 'react'
 import { selectedFkAttribute, sizeLabel } from './payload'
 
-export function Field({ label, optional, required, error, children, ...props }) {
+function fieldLabel(column) {
+  const name = column?.label || column?.name || ''
+  const words = name.replace(/^(NR_SEQ_|CD_|NR_|IE_|DS_)/, '').toLowerCase().replaceAll('_', ' ')
+  return words ? words[0].toUpperCase() + words.slice(1) : 'Registro'
+}
+
+export function Field({ label, optional, required, error, hint, confirmed, children, ...props }) {
   return (
     <label className={error ? 'field invalid' : 'field'}>
       <span>
@@ -22,6 +28,8 @@ export function Field({ label, optional, required, error, children, ...props }) 
         {optional && <small>Opcional</small>}
       </span>
       {children || <input aria-invalid={Boolean(error)} {...props} />}
+      {hint && <small className="field-technical">{hint}</small>}
+      {confirmed && !error && <small className="field-confirmed">✓ Referência encontrada</small>}
       {error && (
         <small className="field-error" role="alert">
           {error}
@@ -47,7 +55,7 @@ export function Settings({
   searching,
   persist,
   togglePersist,
-  json,
+
   fieldErrors,
   fieldCheck,
   fieldCheckError,
@@ -152,30 +160,19 @@ export function Settings({
                 ? destination.storageName
                 : 'Sem Storage válido'}
             </strong>
-            <span>{destination.tableName}</span>
-            <span>{destination.tasyUser}</span>
-            {destination.fkAttribute && (
-              <span>FK · {destination.fkAttribute}</span>
-            )}
-            {!persist && destination.additionalFields?.length > 0 && (
-              <span>
-                Campos adicionais ·{' '}
-                {destination.additionalFields
-                  .map(
-                    (field) =>
-                      field.name +
-                      (field.required === 'S'
-                        ? ' (obrigatório)'
-                        : ' (opcional)'),
-                  )
-                  .join(', ')}
-              </span>
-            )}
-            <small>
-              {destination.authenticated
-                ? 'Oracle · OPS_Projetos · sessão autenticada no Tasy'
-                : 'Oracle · OPS_Projetos · não foi possível validar a sessão do Tasy.'}
-            </small>
+            <span className={destination.authenticated ? 'good' : 'bad'}>
+              {destination.authenticated ? '● Conectado como ' : 'Sessão indisponível · '}
+              {destination.tasyUser}
+            </span>
+            <details className="destination-details">
+              <summary>Detalhes técnicos</summary>
+              <dl>
+                <dt>Tabela</dt><dd>{destination.tableName}</dd>
+                <dt>Ambiente</dt><dd>OPS_Projetos · Oracle</dd>
+                <dt>Visão</dt><dd>{context.viewCode}</dd>
+                <dt>Atributo</dt><dd>{context.attribute}</dd>
+              </dl>
+            </details>
             {destination.storageValid && destination.canPersist ? (
               <label className="bind-option">
                 <input
@@ -194,21 +191,22 @@ export function Settings({
             )}
           </section>
         )}
-        {persist && destination && !json && (
+        {persist && destination && (
           <>
+            <h2 className="binding-title">Vincular documento</h2>
             {destination.fkCandidates?.length > 1 && (
-              <Field label="Coluna FK" error={fieldErrors.fkAttribute}>
+              <Field label="Vincular a" error={fieldErrors.fkAttribute}>
                 <div className="select-wrap">
                   <select
-                    aria-label="Coluna FK"
+                    aria-label="Vincular a"
                     aria-invalid={Boolean(fieldErrors.fkAttribute)}
                     value={fkAttribute}
                     onChange={(e) => update('fkAttribute', e.target.value)}
                   >
-                    <option value="">Selecione a FK</option>
+                    <option value="">Selecione o vínculo</option>
                     {destination.fkCandidates.map((column) => (
                       <option key={column.name} value={column.name}>
-                        {column.name}
+                        {fieldLabel(column)}
                       </option>
                     ))}
                   </select>
@@ -217,12 +215,11 @@ export function Settings({
               </Field>
             )}
             <Field
-              label={
-                'FK · ' +
-                (fkAttribute || 'selecione a coluna')
-              }
+              label={fieldLabel(fkColumn)}
+              hint={fkAttribute}
+              confirmed={Boolean(fieldCheck && !fieldCheckError && !fieldErrors.fk)}
               autoComplete="off"
-              placeholder={fkAttribute ? `Valor de ${fkAttribute}` : 'Selecione a coluna FK'}
+              placeholder={fkAttribute ? 'Informe o código' : 'Selecione o vínculo'}
               value={context.fk || context.additionalFields?.[fkAttribute] || ''}
               error={fieldErrors.fk}
               required
@@ -235,7 +232,9 @@ export function Settings({
               .map((col) => (
                 <Field
                   key={col.name}
-                  label={col.name}
+                  label={fieldLabel(col)}
+                  hint={col.name}
+                  confirmed={Boolean(fieldCheck && !fieldCheckError && col.fk === 'S' && context.additionalFields?.[col.name])}
                   optional={col.required !== 'S'}
                   required={col.required === 'S'}
                   error={fieldErrors['additionalFields.' + col.name]}
@@ -257,10 +256,10 @@ export function Settings({
               onClick={testFields}
             >
               <FileCheck2 />
-              Testar campos
+              Verificar dados
             </button>
             <small className="test-fields-hint">
-              Confere formato e obrigatoriedade sem gravar no Tasy.
+              Confere o preenchimento e a existência das referências no Oracle.
             </small>
             {fieldCheck && (
               <p
@@ -334,4 +333,3 @@ export function FilePicker({ value, select }) {
     </label>
   )
 }
-

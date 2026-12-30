@@ -875,3 +875,11 @@ dialog canvas {
   height: 16px;
   accent-color: #5142db;
 }
+.destination-details summary { cursor: pointer; color: var(--muted); font-size: 12px; padding: 4px 0; }
+.destination-details dl { display: grid; grid-template-columns: auto 1fr; gap: 7px 12px; margin: 10px 0 0; font-size: 12px; }
+.destination-details dt { color: var(--muted); }
+.destination-details dd { margin: 0; overflow-wrap: anywhere; }
+.binding-title { padding-top: 8px; border-top: 1px solid var(--border); }
+.field-technical { display: block; margin-top: 5px; font-size: 10px; color: var(--muted); overflow-wrap: anywhere; }
+.field-confirmed { display: block; margin-top: 7px; color: #057953; font-size: 12px; }
+.lookup .bind-option { padding-top: 10px; margin-top: 4px; border-top: 1px solid #dce1ff; }

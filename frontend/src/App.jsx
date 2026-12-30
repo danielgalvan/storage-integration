@@ -2,17 +2,17 @@ import { useEffect, useState, useRef } from 'react'
 import {
   ArrowUpRight,
   BookOpen,
-  Braces,
+
   Check,
   CircleCheck,
   CircleDashed,
-  ClipboardCopy,
+
   CodeXml,
   Copy,
   Eraser,
   Eye,
   FileUp,
-  ListStart,
+
   Loader2,
   LockKeyhole,
   Send,
@@ -40,7 +40,7 @@ import {
   emptyFile,
   checkContext,
   makePayload,
-  parseJson,
+
   inspect,
   readFile,
   sizeLabel,
@@ -49,7 +49,7 @@ import {
 const tabs = [
   ['Base64', CodeXml],
   ['Arquivo local', FileUp],
-  ['JSON', Braces],
+
 ]
 
 function Indicator({ label, value }) {
@@ -102,7 +102,7 @@ export default function App() {
   const [persist, setPersist] = useState(false)
   const [manual, setManual] = useState(emptyFile)
   const [local, setLocal] = useState(emptyFile)
-  const [raw, setRaw] = useState('')
+
   const storageReady = Boolean(
     destination?.storageValid && destination.storageName?.trim(),
   )
@@ -152,7 +152,7 @@ export default function App() {
     setDestination(null)
     setManual(emptyFile)
     setLocal(emptyFile)
-    setRaw('')
+
     setMode(0)
     setPreview(null)
     clearFeedback()
@@ -232,37 +232,6 @@ export default function App() {
   function payload() {
     if (!storageReady)
       throw Error('Busque um Storage válido antes de continuar.')
-    if (mode === 2) {
-      setFieldErrors({})
-      const data = parseJson(raw)
-      const panels = destination.panelCodes?.length
-        ? destination.panelCodes
-        : destination.panelCode
-          ? [destination.panelCode]
-          : []
-      const fkCandidates = destination.fkCandidates || []
-      if (
-        data.viewCode !== Number(context.viewCode) ||
-        data.attribute !== context.attribute ||
-        (data.panelCode != null && !panels.includes(data.panelCode)) ||
-        (data.fk != null && fkCandidates.length > 1 && !data.fkAttribute) ||
-        (data.fkAttribute != null &&
-          fkCandidates.length > 0 &&
-          !fkCandidates.some((candidate) => candidate.name === data.fkAttribute))
-      ) {
-        throw Error(
-          'A visão, o atributo e o painel do JSON devem corresponder ao Storage consultado.',
-        )
-      }
-      const autoSelectPanel =
-        data.fk != null && (destination.panelCodes?.length || 0) > 1
-      if (data.panelCode == null && destination.panelCode && !autoSelectPanel)
-        data.panelCode = destination.panelCode
-      if (Boolean(data.fk != null) !== persist) {
-        throw Error('Confira a opção de vínculo e a FK informada no JSON.')
-      }
-      return data
-    }
     const data = makePayload(file, context)
     if (persist) {
       const errors = attachmentValidation(context, destination)
@@ -396,7 +365,7 @@ export default function App() {
       setLocal(value)
     })
   }
-  const hasContent = Boolean(mode === 2 ? raw : file.base64)
+  const hasContent = Boolean(file.base64)
   return (
     <>
       <header>
@@ -463,7 +432,7 @@ export default function App() {
               setFieldCheck('')
               setResult(null)
             }}
-            json={mode === 2}
+
             fieldErrors={fieldErrors}
             fieldCheck={fieldCheck}
             fieldCheckError={fieldCheckError}
@@ -570,35 +539,6 @@ export default function App() {
                     </>
                   )}
                   {mode === 1 && <FilePicker value={local} select={select} />}
-                  {mode === 2 && (
-                    <div>
-                      <div className="row editor-label">
-                        <label htmlFor="json">JSON da requisição</label>
-                        <button
-                          className="text"
-                          onClick={() =>
-                            action('format', () =>
-                              setRaw(JSON.stringify(parseJson(raw), null, 2)),
-                            )
-                          }
-                        >
-                          <ListStart />
-                          Formatar JSON
-                        </button>
-                      </div>
-                      <textarea
-                        id="json"
-                        spellCheck={false}
-                        autoComplete="off"
-                        value={raw}
-                        onChange={(e) => {
-                          clearFeedback()
-                          setRaw(e.target.value)
-                        }}
-                        placeholder="Cole o JSON completo da requisição aqui."
-                      />
-                    </div>
-                  )}
                   <div className="row validation">
                     {checked ? (
                       <span className="good">
@@ -622,20 +562,7 @@ export default function App() {
                         <Copy />
                         Copiar Base64
                       </button>
-                      <button
-                        disabled={
-                          !hasContent || (!persist && !destination.canUpload)
-                        }
-                        className="text"
-                        onClick={() =>
-                          action('copy', () =>
-                            copy(JSON.stringify(payload(), null, 2)),
-                          )
-                        }
-                      >
-                        <ClipboardCopy />
-                        Copiar JSON
-                      </button>
+
                     </div>
                   </div>
                   {error && (
@@ -749,6 +676,3 @@ export default function App() {
     </>
   )
 }
-
-
-
