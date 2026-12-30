@@ -59,6 +59,10 @@ export function testSession(url, key) {
   return request(url, key, 'test-session')
 }
 
+export function validateFields(url, key, payload) {
+  return request(url, key, 'validate-fields', payload)
+}
+
 async function request(url, key, route, payload) {
   const root = baseUrl(url)
   if (!key.trim()) throw Error('Informe a API Key da integração.')

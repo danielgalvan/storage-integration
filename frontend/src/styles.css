@@ -34,6 +34,7 @@ body {
 }
 button,
 input,
+select,
 textarea {
   font: inherit;
   color: inherit;
@@ -286,6 +287,25 @@ small {
 label small {
   font-size: 11px;
 }
+.field.invalid input,
+.field.invalid select {
+  border-color: #d84b58;
+}
+.field-error {
+  display: block;
+  margin-top: 6px;
+  color: #cf3446;
+  font-size: 11px;
+  line-height: 1.4;
+  font-weight: 450;
+}
+.test-fields {
+  width: 100%;
+}
+.test-fields-hint {
+  margin-top: -14px;
+  line-height: 1.4;
+}
 input,
 textarea {
   display: block;
@@ -299,11 +319,39 @@ textarea {
   font-weight: 400;
   height: 40px;
 }
+select {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 40px;
+  padding: 0 38px 0 12px;
+  border: 1px solid #d8dce7;
+  border-radius: 8px;
+  background: #fff;
+  color: #30384c;
+  font-size: 13px;
+  font-weight: 400;
+  cursor: pointer;
+}
+.select-wrap {
+  position: relative;
+}
+.select-wrap svg {
+  position: absolute;
+  top: 50%;
+  right: 11px;
+  width: 15px;
+  height: 15px;
+  color: #667088;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
 input::placeholder,
 textarea::placeholder {
   color: #9098ab;
 }
 input:focus,
+select:focus,
 textarea:focus {
   outline: 0;
   border-color: #8575f0;
@@ -535,6 +583,58 @@ dialog .row {
 dialog::backdrop {
   background: #1d203896;
 }
+dialog.confirm-dialog {
+  width: min(92vw, 480px);
+  max-width: 480px;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  color: var(--ink);
+  text-align: left;
+  box-shadow: 0 22px 70px #14172c3d;
+}
+dialog.confirm-dialog::backdrop {
+  background: #1d20388c;
+  backdrop-filter: blur(2px);
+}
+.confirm-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+.confirm-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  color: var(--violet);
+  background: var(--light);
+  border-radius: 12px;
+}
+.confirm-icon svg {
+  width: 20px;
+  height: 20px;
+}
+.confirm-heading h2 {
+  margin: 2px 0 8px;
+  color: #202437;
+  font-size: 17px;
+  line-height: 1.35;
+}
+.confirm-heading p {
+  color: #59647a;
+  line-height: 1.55;
+}
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 24px;
+}
+.confirm-actions .primary {
+  margin-left: 0;
+}
 dialog img,
 dialog canvas {
   display: block;
@@ -707,15 +807,43 @@ dialog canvas {
   .drop {
     min-height: 190px;
   }
+  dialog.confirm-dialog {
+    padding: 20px;
+  }
+  .confirm-actions {
+    flex-direction: column-reverse;
+  }
+  .confirm-actions button {
+    width: 100%;
+  }
 }
-.manual-panel summary {
-  cursor: pointer;
-  font-size: 0.82rem;
-  color: #546584;
+.locked-upload {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 12px;
+  padding: 40px 24px;
+  min-height: 300px;
+  align-self: start;
+  text-align: center;
+  color: #53627b;
 }
-.manual-panel[open] summary,
-.manual-panel p {
-  margin-bottom: 10px;
+.locked-upload > svg {
+  padding: 12px;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  color: #5545cf;
+  background: #f0efff;
+}
+.locked-upload h2 {
+  color: #213859;
+  font-size: 1rem;
+}
+.locked-upload p {
+  max-width: 38ch;
+  line-height: 1.55;
+  font-size: 0.9rem;
 }
 .lookup {
   display: grid;

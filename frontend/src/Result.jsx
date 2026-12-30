@@ -3,12 +3,13 @@ import { sizeLabel } from './payload'
 
 export default function Result({ result, copy, loading }) {
   const data = result?.data
+  const tasyValidation = data?.errorCode === 'TASY_VALIDATION_FAILED'
   return (
     <section className="card result" aria-live="polite">
       <div className="row">
         <h2>
           <Terminal />
-          Resposta da API
+          {tasyValidation ? 'Validação do Tasy' : 'Resposta da API'}
         </h2>
         {result && (
           <button
@@ -37,6 +38,7 @@ export default function Result({ result, copy, loading }) {
               {data.processingTimeMs ?? result.elapsed} ms
             </span>
             {data.size != null && <span>{sizeLabel(data.size)}</span>}
+            {data.panelCode != null && <span>Painel {data.panelCode}</span>}
             <span>{data.fileName}</span>
           </div>
           {data.requestId && (

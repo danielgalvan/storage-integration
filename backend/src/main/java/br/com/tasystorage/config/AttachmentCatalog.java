@@ -4,7 +4,9 @@ import static br.com.tasystorage.exception.Failure.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
+import org.springframework.stereotype.Component;
 
+@Component
 public final class AttachmentCatalog {
     public record Column(String name, String type, int length, String required, String fk) {
         public Object value(JsonNode node) {
@@ -34,21 +36,15 @@ public final class AttachmentCatalog {
         }
     }
 
-    // O Oracle fornece os metadados. As regras externas controlam a escrita.
-    public record Rule(int viewCode, String attribute, String fkAttribute, Set<String> additionalFields,
-                       Set<String> writers, Integer activeFeatureCode, Integer panelCode) {}
-    private record Key(int view, String attribute) {}
-    public record Target(Entry entry, Rule rule, Column fk, Map<String, Column> extras) {
-        public boolean canWrite(IntegrationRegistry.Consumer c) {
-            return rule.writers != null && rule.writers.contains(c.name()) && entry.hasStorage();
-        }
-
+    public record Target(Entry entry, Column fk, Map<String, Column> fields, int activeFeatureCode) {
         public Map<String, Object> values(JsonNode parent, Map<String, JsonNode> supplied) {
             if (supplied == null) supplied = Map.of();
-            if (!extras.keySet().containsAll(supplied.keySet())) throw INVALID_ATTACHMENT_FIELDS.error();
+            if (!fields.keySet().containsAll(supplied.keySet()) || supplied.containsKey(fk.name())) {
+                throw INVALID_ATTACHMENT_FIELDS.error();
+            }
             Map<String, Object> result = new LinkedHashMap<>();
             result.put(fk.name(), fk.value(parent));
-            for (Column col : extras.values()) {
+            for (Column col : fields.values()) {
                 if ("S".equals(col.required()) || supplied.containsKey(col.name())) {
                     result.put(col.name(), col.value(supplied.get(col.name())));
                 }
@@ -57,68 +53,115 @@ public final class AttachmentCatalog {
         }
     }
 
-    private final Map<Key, Rule> rules = new HashMap<>();
+    public record Lookup(Entry entry, List<Integer> panels, List<Column> fkCandidates,
+                         Column fk, List<Column> extras, boolean canPersist) {}
+
     private final OracleMetadata oracle;
 
-    public AttachmentCatalog(OracleMetadata oracle, List<Rule> permissions) {
+    public AttachmentCatalog(OracleMetadata oracle) {
         this.oracle = oracle;
-        if (permissions == null) return;
-        for (Rule r : permissions) {
-            if (r.viewCode <= 0 || !identifier(r.attribute)
-                    || rules.put(new Key(r.viewCode, r.attribute), r) != null) {
-                throw new IllegalArgumentException("Revise as permissões de anexo por visão e atributo.");
-            }
-        }
     }
 
-    public Target resolve(IntegrationRegistry.Consumer c, Integer view, String attribute, boolean write) {
-        if (view == null || view <= 0 || !identifier(attribute)) throw INVALID_STORAGE_CONTEXT.error();
-        if (!c.allowedViews().contains(view) || !c.allowedAttributes().contains(attribute)) throw ACCESS_DENIED.error();
-        Rule r = rules.getOrDefault(new Key(view, attribute), new Rule(view, attribute, null, Set.of(), Set.of(), null, null));
-        if (write && (r.writers == null || !r.writers.contains(c.name()))) throw ACCESS_DENIED.error();
-        List<Entry> matches = oracle.find(view, attribute).stream()
-                .filter(e -> r.panelCode == null || r.panelCode == e.panelCode).toList();
-        if (!matches.isEmpty() && (c.allowedPanels() == null
-                || matches.stream().noneMatch(e -> c.allowedPanels().contains(e.panelCode)))) throw ACCESS_DENIED.error();
-        matches = matches.stream().filter(e -> c.allowedPanels().contains(e.panelCode)).toList();
-        if (matches.size() != 1) throw INVALID_STORAGE_CONTEXT.error();
-        Entry e = matches.getFirst();
-        if (write && !e.hasStorage()) throw STORAGE_DESTINATION_UNCONFIRMED.error();
-        if (e.viewCode <= 0 || e.panelCode <= 0 || e.featureCode <= 0 || e.criteriaCode <= 0
-                || e.route == null || !e.route.matches("[a-zA-Z0-9_-]{1,80}") || !identifier(e.tableName) || !identifier(e.attribute)
-                || e.maxPath <= 0 || r.activeFeatureCode != null && r.activeFeatureCode <= 0) {
+    public Lookup lookup(Integer view, String attribute) {
+        List<Entry> entries = find(view, attribute);
+        Entry entry = entries.getFirst();
+        List<Integer> panels = entries.stream().map(Entry::panelCode).filter(id -> id > 0)
+                .distinct().sorted().toList();
+        List<Column> fks = foreignKeys(entry);
+        Column fk = fks.size() == 1 ? fks.getFirst() : null;
+        List<Column> extras = entry.columns().stream()
+                .filter(col -> "S".equals(col.required()) || "S".equals(col.fk()))
+                .filter(col -> fk == null || !col.name().equals(fk.name())).toList();
+        boolean canPersist = entry.hasStorage() && !fks.isEmpty();
+        return new Lookup(entry, panels, fks, fk, extras, canPersist);
+    }
+
+    public Entry resolveForUpload(Integer view, String attribute, Integer panelCode) {
+        return select(find(view, attribute), panelCode);
+    }
+
+    public Target resolveForWrite(Integer view, String attribute, Integer panelCode, String fkAttribute,
+                                  Integer activeFeatureCode) {
+        return resolveTarget(select(find(view, attribute), panelCode), fkAttribute, activeFeatureCode);
+    }
+
+    public List<Target> resolveForWriteCandidates(Integer view, String attribute, Integer panelCode,
+                                                   String fkAttribute, Integer activeFeatureCode) {
+        List<Entry> entries = find(view, attribute);
+        if (panelCode != null) {
+            entries = entries.stream().filter(candidate -> candidate.panelCode() == panelCode).toList();
+            if (entries.size() != 1) throw INVALID_STORAGE_CONTEXT.error();
+        }
+        return entries.stream().map(entry -> resolveTarget(entry, fkAttribute, activeFeatureCode)).toList();
+    }
+
+    private Target resolveTarget(Entry entry, String fkAttribute, Integer activeFeatureCode) {
+        validate(entry);
+        List<Column> candidates = foreignKeys(entry);
+        String requested = fkAttribute == null || fkAttribute.isBlank()
+                ? null : fkAttribute.trim().toUpperCase(Locale.ROOT);
+        List<Column> matches = requested == null
+                ? candidates : candidates.stream().filter(col -> col.name().equals(requested)).toList();
+        if (matches.size() != 1) throw INVALID_ATTACHMENT_FIELDS.error();
+        Column fk = matches.getFirst();
+        Map<String, Column> fields = new TreeMap<>();
+        for (Column col : entry.columns()) {
+            if (!col.name().equals(fk.name())) fields.put(col.name(), col);
+        }
+        int active = activeFeatureCode == null ? entry.featureCode() : activeFeatureCode;
+        if (active <= 0) throw INVALID_STORAGE_CONTEXT.error();
+        return new Target(entry, fk, Collections.unmodifiableMap(fields), active);
+    }
+
+    private List<Entry> find(Integer view, String attribute) {
+        String normalized = attribute == null ? null : attribute.trim().toUpperCase(Locale.ROOT);
+        if (view == null || view <= 0 || !identifier(normalized)) throw INVALID_STORAGE_CONTEXT.error();
+        List<Entry> entries = oracle.find(view, normalized);
+        if (entries.isEmpty()) throw STORAGE_ATTRIBUTE_NOT_FOUND.error();
+        Entry first = entries.getFirst();
+        if (entries.stream().anyMatch(entry -> !Objects.equals(entry.tableName(), first.tableName())
+                || !Objects.equals(entry.storageName(), first.storageName()))) {
             throw INVALID_STORAGE_CONTEXT.error();
         }
-        Map<String, Column> columns = new HashMap<>();
-        for (Column col : e.columns) {
-            if (!identifier(col.name) || col.name.equals(e.attribute) || col.name.equals("NR_SEQUENCIA")
-                    || !List.of("NUMBER","VARCHAR2","CHAR").contains(col.type)
-                    || (!col.type.equals("NUMBER") && (col.length < 1 || col.length > 4000))
-                    || columns.put(col.name, col) != null) throw INVALID_STORAGE_CONTEXT.error();
-        }
-        List<Column> candidates = e.columns.stream().filter(col -> "S".equals(col.fk)
-                && (r.fkAttribute == null || col.name.equals(r.fkAttribute))).toList();
-        if (candidates.size() != 1) throw INVALID_ATTACHMENT_FIELDS.error();
-        Column fk = candidates.getFirst();
-        Map<String, Column> extras = new TreeMap<>();
-        if (r.additionalFields != null) {
-            for (String name : r.additionalFields) {
-                if (!columns.containsKey(name) || name.equals(fk.name)) throw INVALID_STORAGE_CONTEXT.error();
-                extras.put(name, columns.get(name));
-            }
-        }
-        for (Column col : candidatesForView(e)) {
-            if (!col.name.equals(fk.name) && !extras.containsKey(col.name)) throw INVALID_STORAGE_CONTEXT.error();
-        }
-        return new Target(e, r, fk, Collections.unmodifiableMap(extras));
+        return entries;
     }
 
-    private static List<Column> candidatesForView(Entry e) {
-        return e.columns.stream().filter(c -> "S".equals(c.fk) && "S".equals(c.required)).toList();
+    private static Entry select(List<Entry> entries, Integer panelCode) {
+        Entry entry;
+        if (panelCode == null) {
+            entry = entries.getFirst();
+        } else {
+            List<Entry> matches = entries.stream()
+                    .filter(candidate -> candidate.panelCode() == panelCode).toList();
+            if (matches.size() != 1) throw INVALID_STORAGE_CONTEXT.error();
+            entry = matches.getFirst();
+        }
+        validate(entry);
+        return entry;
     }
 
-    private static boolean identifier(String s) {
-        return s != null && s.matches("[A-Z][A-Z0-9_]{0,127}");
+    private static void validate(Entry entry) {
+        if (!entry.hasStorage()) throw STORAGE_DESTINATION_UNCONFIRMED.error();
+        if (entry.viewCode() <= 0 || entry.panelCode() <= 0 || entry.featureCode() <= 0
+                || entry.criteriaCode() <= 0 || entry.route() == null
+                || !entry.route().matches("[a-zA-Z0-9_-]{1,80}") || !identifier(entry.tableName())
+                || !identifier(entry.attribute()) || entry.maxPath() <= 0) {
+            throw INVALID_STORAGE_CONTEXT.error();
+        }
+        Set<String> names = new HashSet<>();
+        for (Column col : entry.columns()) {
+            if (!identifier(col.name()) || col.name().equals(entry.attribute()) || col.name().equals("NR_SEQUENCIA")
+                    || !List.of("NUMBER", "VARCHAR2", "CHAR").contains(col.type())
+                    || (!col.type().equals("NUMBER") && (col.length() < 1 || col.length() > 4000))
+                    || !names.add(col.name())) throw INVALID_STORAGE_CONTEXT.error();
+        }
     }
 
+    private static List<Column> foreignKeys(Entry entry) {
+        return entry.columns().stream().filter(col -> "S".equals(col.fk())).toList();
+    }
+
+    private static boolean identifier(String value) {
+        return value != null && value.matches("[A-Z][A-Z0-9_]{0,127}");
+    }
 }

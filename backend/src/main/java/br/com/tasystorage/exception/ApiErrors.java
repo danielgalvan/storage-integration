@@ -24,6 +24,9 @@ public class ApiErrors {
             case HttpMediaTypeNotSupportedException ignored -> INVALID_CONTENT_TYPE;
             default -> INTERNAL_ERROR;
         };
-        return ResponseEntity.status(failure.status).body(Trace.of(request).error(failure));
+        Trace trace = Trace.of(request);
+        ErrorResponse response = e instanceof ApiException apiException
+                ? trace.error(apiException) : trace.error(failure);
+        return ResponseEntity.status(failure.status).body(response);
     }
 }

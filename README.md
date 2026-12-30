@@ -29,12 +29,12 @@ Para habilitar a inclusão de anexos vinculados, consulte o [fluxo de persistên
 
 ## Teste de envio
 
-Use somente dados sintéticos. O exemplo depende da autorização da integração e do destino. Com a configuração de exemplo habilitada para testes e o destino ainda não homologado, a resposta esperada é `502 STORAGE_DESTINATION_UNCONFIRMED`, sem envio ao Tasy.
+Use somente dados sintéticos. O modelo deixa os consumidores desabilitados. Uma chave ativa pode chamar os endpoints disponíveis; visão, atributo, Storage e painel vêm da consulta ao Oracle. O Tasy ainda valida a sessão técnica e as permissões funcionais.
 
 ```bash
 curl -sS http://127.0.0.1:8082/api/v1/storage/upload \
   -H "X-API-Key: $STORAGE_API_KEY" -H 'Content-Type: application/json' \
-  --data '{"panelCode":1088627,"viewCode":95507,"attribute":"DS_ARQUIVO","fileName":"teste.txt","contentType":"text/plain","base64":"SGVsbG8gV29ybGQ="}'
+  --data "{\"panelCode\":${PANEL_CODE},\"viewCode\":${VIEW_CODE},\"attribute\":\"${ATTRIBUTE}\",\"fileName\":\"teste.txt\",\"contentType\":\"text/plain\",\"base64\":\"SGVsbG8gV29ybGQ=\"}"
 ```
 
 Na interface, **Testar conexão** verifica a API Key e a disponibilidade HTTP do Tasy com `GET /api/v1/storage/status`. No perfil de desenvolvimento com o Tasy habilitado, **Testar sessão Tasy** chama `POST /api/v1/storage/test-session` para obter ou reutilizar a sessão de `integracoes`. Ambos usam o mesmo cabeçalho e dispensam o envio de arquivos. A sessão autenticada não comprova permissão de gravação.

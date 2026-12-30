@@ -24,10 +24,36 @@ const click = (text) => fireEvent.click(screen.getByText(text))
 function setup() {
   render(<App />)
   fill('API Key', 'simulated')
-  fireEvent.click(screen.getByText('Painel do Tasy (avançado)'))
+
   fill('Visão', '17')
   fill('Atributo', 'FILE')
-  fill(/Painel/, '5')
+}
+
+const available = {
+  success: true,
+  storageValid: true,
+  storageName: 'DEMO',
+  panelCode: 5,
+  canUpload: true,
+  authenticated: true,
+  canPersist: false,
+  additionalFields: [],
+}
+const responseFor = (body) => ({
+  ok: true,
+  status: 200,
+  json: async () => body,
+})
+async function unlock() {
+  const next = globalThis.fetch
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(responseFor(available)))
+  setup()
+  click('Buscar Storage')
+  await screen.findByText('DEMO')
+  vi.stubGlobal('fetch', next)
+}
+async function withFile() {
+  await unlock()
   fill('Nome do arquivo', data.fileName)
   fill('Tipo MIME', data.contentType)
   fill('Conteúdo Base64', data.base64)
@@ -114,7 +140,7 @@ it.each(['API Key', 'URL da API'])(
 )
 
 it('inicia no Base64, valida prefixo, quebras e mostra o tamanho', async () => {
-  setup()
+  await withFile()
   expect(screen.getByRole('tab', { selected: true }).textContent).toBe('Base64')
   fill('Conteúdo Base64', 'data:text/plain;base64,SGVs\nbG8=')
   click('Validar')
@@ -126,7 +152,7 @@ it('inicia no Base64, valida prefixo, quebras e mostra o tamanho', async () => {
 
 it('recusa conteúdo inválido antes do envio', async () => {
   vi.stubGlobal('fetch', vi.fn())
-  setup()
+  await withFile()
   fill('Conteúdo Base64', '!!!!')
   click('Enviar ao Storage')
   expect((await screen.findByRole('alert')).textContent).toContain('Base64')
@@ -141,7 +167,7 @@ it('lê o arquivo local e copia somente o Base64', async () => {
   })
   const file = new File(['Hello'], data.fileName, { type: data.contentType })
   expect((await readFile(file, defaultLimit)).base64).toBe(data.base64)
-  render(<App />)
+  await unlock()
   click('Arquivo local')
   fireEvent.change(screen.getByLabelText('Selecionar arquivo'), {
     target: { files: [file] },
@@ -182,8 +208,7 @@ it('formata JSON, impede duplicação e exibe o retorno', async () => {
         }),
     ),
   )
-  render(<App />)
-  fill('API Key', 'simulated')
+  await unlock()
   click('JSON')
   fill('JSON da requisição', JSON.stringify(data))
   click('Formatar JSON')
@@ -227,7 +252,7 @@ it('mostra erro HTTP do backend', async () => {
       json: async () => ({ success: false, message: 'Sem acesso' }),
     }),
   )
-  setup()
+  await withFile()
   click('Enviar ao Storage')
   expect(await screen.findByText('HTTP 403')).toBeTruthy()
   expect(screen.getByRole('alert').textContent).toBe('Sem acesso')
@@ -292,6 +317,7 @@ it('consulta visão e atributo sem mandar o arquivo e limpa o destino ao editar'
       attribute: 'FILE',
       tableName: 'DOCS',
       storageName: 'PERSON_FILES',
+      storageValid: true,
       fkAttribute: 'CD_OWNER',
       tasyUser: 'integracoes',
       additionalFields: [{ name: 'NR_TYPE', type: 'NUMBER', required: 'S' }],
@@ -310,38 +336,99 @@ it('consulta visão e atributo sem mandar o arquivo e limpa o destino ao editar'
   const [url, options] = fetcher.mock.calls[0]
   expect(url).toMatch(/\/storage\/lookup$/)
   expect(JSON.parse(options.body)).toEqual({ viewCode: 17, attribute: 'FILE' })
-  expect(screen.getByText(/Oracle · OPS_Projetos · sessão autenticada no Tasy/)).toBeTruthy()
+  expect(
+    screen.getByText(/Oracle · OPS_Projetos · sessão autenticada no Tasy/),
+  ).toBeTruthy()
   expect(screen.getByText(/Painel 12 · integracoes/)).toBeTruthy()
   expect(screen.getByText(/NR_TYPE \(obrigatório\)/)).toBeTruthy()
-  const save = screen.getByRole('button', { name: 'Incluir anexo no Tasy' })
-  expect(save.disabled).toBe(true)
+  expect(screen.getByRole('button', { name: 'Enviar ao Storage' }).disabled).toBe(true)
   click('Vincular e salvar no Tasy')
-  expect(save.disabled).toBe(false)
+  expect(screen.getByRole('button', { name: 'Incluir anexo no Tasy' }).disabled).toBe(false)
   fill('FK · CD_OWNER', '0012')
   fill('NR_TYPE', '4')
   fill('Visão', '18')
+  expect(screen.queryByRole('tablist')).toBeNull()
   expect(screen.queryByText('PERSON_FILES')).toBeNull()
   expect(screen.queryByLabelText('FK · CD_OWNER')).toBeNull()
 })
 
-it('busca o painel antes de enviar e impede o upload avulso quando a chave só consulta', async () => {
+it('usa a chave autenticada para enviar quando o Storage foi resolvido', async () => {
   const fetcher = vi.fn().mockResolvedValue({
     status: 200,
     ok: true,
     json: async () => ({
       success: true,
       authenticated: true,
+      canUpload: true,
       canPersist: false,
       storageName: 'DOCS',
+      storageValid: true,
       additionalFields: [],
     }),
   })
   vi.stubGlobal('fetch', fetcher)
   setup()
-  fill(/Painel/, '')
-  click('Consultar destino')
-  await screen.findByText('Esta chave permite apenas consultar o destino.')
-  click('Incluir anexo no Tasy')
+  click('Buscar Storage')
+  await screen.findByText('DOCS')
+  expect(screen.queryByText('Esta chave permite apenas consultar o destino.')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Enviar ao Storage' }).disabled).toBe(false)
   expect(fetcher).toHaveBeenCalledTimes(1)
   expect(fetcher.mock.calls[0][0]).toMatch(/\/storage\/lookup$/)
+})
+
+it('mantém todas as origens bloqueadas até achar Storage válido e apaga o arquivo ao trocar de contexto', async () => {
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce(
+      responseFor({ ...available, storageValid: false, storageName: null }),
+    )
+    .mockResolvedValueOnce(
+      responseFor({
+        ...available,
+        panelCode: 1012987,
+        panelCodes: [1012987, 1021015],
+        canUpload: true,
+      }),
+    )
+    .mockRejectedValueOnce(new Error('offline'))
+  vi.stubGlobal('fetch', request)
+  setup()
+  expect(screen.queryByRole('tablist')).toBeNull()
+  click('Buscar Storage')
+  await screen.findByText('Sem Storage válido')
+  expect(screen.queryByLabelText('Selecionar arquivo')).toBeNull()
+  expect(screen.queryByRole('tablist')).toBeNull()
+  click('Buscar Storage')
+  await screen.findByText('DEMO')
+  expect(screen.queryByLabelText('Painel Tasy')).toBeNull()
+  fill('Conteúdo Base64', data.base64)
+  click('Buscar Storage')
+  await screen.findByText('Falha de conexão ao consultar o Storage.')
+  expect(screen.queryByRole('tablist')).toBeNull()
+  expect(screen.queryByLabelText('Conteúdo Base64')).toBeNull()
+  expect(request).toHaveBeenCalledTimes(3)
+})
+
+it.each(['Visão', 'Atributo', 'API Key', 'URL da API'])(
+  'bloqueia arquivos novamente ao editar %s',
+  async (field) => {
+    await unlock()
+    click('Arquivo local')
+    expect(screen.getByLabelText('Selecionar arquivo')).toBeTruthy()
+    fill(field, field === 'Visão' ? '123' : 'alterado')
+    expect(screen.queryByRole('tablist')).toBeNull()
+  },
+)
+
+it('recusa um JSON com destino diferente da consulta', async () => {
+  const fetcher = vi.fn()
+  vi.stubGlobal('fetch', fetcher)
+  await unlock()
+  click('JSON')
+  fill('JSON da requisição', JSON.stringify({ ...data, viewCode: 99 }))
+  click('Enviar ao Storage')
+  expect((await screen.findByRole('alert')).textContent).toContain(
+    'Storage consultado',
+  )
+  expect(fetcher).not.toHaveBeenCalled()
 })

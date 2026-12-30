@@ -2,7 +2,7 @@ package br.com.tasystorage.tasy.storage;
 
 import static br.com.tasystorage.exception.Failure.*;
 
-import br.com.tasystorage.config.IntegrationRegistry.Destination;
+import br.com.tasystorage.config.AttachmentCatalog.Entry;
 import br.com.tasystorage.dto.UploadRequest;
 import br.com.tasystorage.tasy.TasyHttp;
 import br.com.tasystorage.tasy.session.*;
@@ -26,9 +26,10 @@ public class StorageClient {
         this.mapper = mapper;
     }
 
-    public String upload(Destination destination, UploadRequest input, byte[] bytes) {
-        if (!destination.standaloneConfirmed()) throw STORAGE_DESTINATION_UNCONFIRMED.error();
-        return confirmedPath(sendFile(sessions.acquire(), destination.featureCode(), input, bytes), destination.pathPrefix());
+    public String upload(Entry destination, UploadRequest input, byte[] bytes) {
+        if (!destination.hasStorage()) throw STORAGE_DESTINATION_UNCONFIRMED.error();
+        String prefix = "tasy-storage://" + destination.storageName() + ".";
+        return confirmedPath(sendFile(sessions.acquire(), destination.featureCode(), input, bytes), prefix);
     }
 
     byte[] sendFile(TasySession session, Integer feature, UploadRequest input, byte[] bytes) {

@@ -35,7 +35,7 @@ import org.springframework.test.web.servlet.*;
 @AutoConfigureMockMvc
 class ApiTest {
     private static final String BASE = "/api/v1/storage";
-    private static final String PATH = "tasy-storage://files/test/item.txt";
+    private static final String PATH = "tasy-storage://TEST_FILES.22222222-2222-2222-2222-222222222222/item.txt?item.txt";
     private static final String KEY = Base64.getUrlEncoder().withoutPadding()
             .encodeToString(new SecureRandom().generateSeed(32));
     private static final String TEMP = "tasy-storage://11111111-1111-1111-1111-111111111111.11111111-1111-1111-1111-111111111111/tmp.txt";
@@ -63,31 +63,6 @@ class ApiTest {
                       - name: LOCAL
                         enabled: true
                         api-key-hash: "%s"
-                        allowed-views: [7, 8, 9, 22, 23]
-                        allowed-panels: [12]
-                        allowed-attributes: [FILE]
-                    attachments:
-                      - view-code: 22
-                        attribute: FILE
-                        fk-attribute: CD_OWNER
-                        additional-fields: [NR_TYPE]
-                        writers: [LOCAL]
-                      - view-code: 23
-                        attribute: FILE
-                        fk-attribute: CD_OWNER
-                        additional-fields: [NR_TYPE]
-                        writers: []
-                    destinations:
-                      - view-code: 7
-                        panel-code: 12
-                        attribute: FILE
-                        standalone-confirmed: true
-                        feature-code: 66
-                        path-prefix: "tasy-storage://files/test/"
-                      - view-code: 8
-                        panel-code: 12
-                        attribute: FILE
-                        standalone-confirmed: false
                     """.formatted(hash));
             server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
@@ -179,6 +154,10 @@ class ApiTest {
                 "DOCS", "TEST_FILES", 255, fields)));
         when(oracle.find(23, "FILE")).thenReturn(List.of(new Entry(23, 12, "FILE", 32, "demo", 30,
                 "DOCS", null, 255, fields)));
+        when(oracle.find(7, "FILE")).thenReturn(List.of(new Entry(7, 12, "FILE", 66, "demo", 30,
+                "DOCS", "TEST_FILES", 255, fields)));
+        when(oracle.find(8, "FILE")).thenReturn(List.of(new Entry(8, 12, "FILE", 66, "demo", 30,
+                "DOCS", "TEMP", 255, fields)));
     }
 
     @AfterAll
@@ -202,7 +181,37 @@ class ApiTest {
                 .andExpect(jsonPath("$.canPersist").value(true));
         contextCall("lookup", Map.of("viewCode",23,"attribute","FILE")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.canPersist").value(false));
-        contextCall("lookup", Map.of("viewCode",55,"attribute","FILE")).andExpect(status().isForbidden());
+        contextCall("lookup", Map.of("viewCode",55,"attribute","FILE")).andExpect(status().isUnprocessableEntity());
+        assertThat(actions).isEmpty();
+    }
+
+    @Test
+    void lookupOutsideWriteRulesAcceptsMultiplePanelsAndForeignKeys() throws Exception {
+        var fields = List.of(new Column("FK_ONE", "NUMBER", 0, "S", "S"), new Column("FK_TWO", "NUMBER", 0, "S", "S"));
+        when(oracle.find(55, "OTHER")).thenReturn(List.of(
+                new Entry(55, 101, "OTHER", 8, "demo", 1, "DOCS", "CONTRACTS", 255, fields),
+                new Entry(55, 102, "OTHER", 9, "other", 1, "DOCS", "CONTRACTS", 255, fields)));
+        var input = Map.<String, Object>of("viewCode",55,"attribute","OTHER");
+        contextCall("lookup", input).andExpect(status().isOk())
+                .andExpect(jsonPath("$.storageValid").value(true)).andExpect(jsonPath("$.storageName").value("CONTRACTS"))
+                .andExpect(jsonPath("$.panelCodes.length()").value(2)).andExpect(jsonPath("$.panelCode").value(101))
+                .andExpect(jsonPath("$.canPersist").value(true));
+        var post = attachment();
+        post.putAll(input);
+        contextCall("attachments", post).andExpect(status().isUnprocessableEntity());
+        verify(oracle, times(1)).find(55,"OTHER");
+        assertThat(actions).isEmpty();
+    }
+
+    @Test
+    void lookupWithoutStorageDoesNotRequireAnInsertablePanelOrFk() throws Exception {
+        when(oracle.find(56, "TITLE")).thenReturn(List.of(
+                new Entry(56, 0, "TITLE", 0, null, 0, "DOCS", null, 0, List.of())));
+        contextCall("lookup", Map.of("viewCode",56,"attribute","TITLE")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.storageValid").value(false)).andExpect(jsonPath("$.canPersist").value(false));
+        contextCall("lookup", Map.of("viewCode",56,"attribute","A' OR 1=1")).andExpect(status().isUnprocessableEntity());
+        mvc.perform(post(BASE + "/lookup").contentType("application/json").content("{}"))
+                .andExpect(status().isUnauthorized());
         assertThat(actions).isEmpty();
     }
 
@@ -244,7 +253,8 @@ class ApiTest {
     void invalidLinkIsRejectedBeforeAnyPanelAction() throws Exception {
         var data = attachment();
         data.put("viewCode",23);
-        contextCall("attachments", data).andExpect(status().isForbidden());
+        contextCall("attachments", data).andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.errorCode").value("STORAGE_DESTINATION_UNCONFIRMED"));
         data.put("viewCode",22);
         for (var fields : List.of(Map.of(), Map.of("FILE","intruso"),Map.of("NR_TYPE",0),Map.of("NR_TYPE",2,"CD_OWNER","2"))) {
             data.put("additionalFields", fields);
@@ -315,12 +325,11 @@ class ApiTest {
     }
 
     @Test
-    void permissionsAndContextBeforeTasy() throws Exception {
+    void contextAndStorageAreValidatedBeforeTasy() throws Exception {
         int before = posts.get();
-        send(1, 12, "FILE", "YQ==").andExpect(status().isForbidden());
-        send(7, 14, "FILE", "YQ==").andExpect(status().isForbidden());
-        send(7, null, "FILE", "YQ==").andExpect(status().isForbidden());
-        send(7, 12, "OTHER", "YQ==").andExpect(status().isForbidden());
+        send(1, 12, "FILE", "YQ==").andExpect(status().isUnprocessableEntity());
+        send(7, 14, "FILE", "YQ==").andExpect(status().isUnprocessableEntity());
+        send(7, 12, "OTHER", "YQ==").andExpect(status().isUnprocessableEntity());
         send(0, 12, "FILE", "YQ==").andExpect(status().isUnprocessableEntity());
         send(9, 12, "FILE", "YQ==").andExpect(status().isUnprocessableEntity());
         send(8, 12, "FILE", "YQ==").andExpect(status().isBadGateway())

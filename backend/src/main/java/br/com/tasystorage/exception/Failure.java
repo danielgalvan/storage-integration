@@ -9,9 +9,11 @@ public enum Failure {
     FILE_TOO_LARGE(413, "O arquivo ou a requisição excede o limite configurado."),
     INVALID_API_KEY(401, "API Key ausente ou inválida."),
     ACCESS_DENIED(403, "Integração sem permissão para este contexto."),
+    STORAGE_ATTRIBUTE_NOT_FOUND(422, "Atributo não encontrado para a visão informada no Tasy."),
     INVALID_STORAGE_CONTEXT(422, "Contexto de armazenamento inválido."),
     INVALID_ATTACHMENT_FIELDS(422, "Verifique o valor da FK e os campos adicionais permitidos para a visão."),
     TASY_NEW_RECORD_FAILED(502, "O Tasy não preparou o registro para o vínculo informado. Confira acesso, visão e FK."),
+    TASY_VALIDATION_FAILED(422, "O Tasy rejeitou os dados do registro. Revise os campos obrigatórios."),
     TASY_PERSIST_UNCONFIRMED(502, "Inclusão sem confirmação. Confira o registro no Tasy antes de reenviar."),
     TASY_AUTHENTICATION_FAILED(502, "Falha de autenticação no Tasy."),
     TASY_CREDENTIALS_UNAVAILABLE(503, "Confira o arquivo externo de credenciais do Tasy."),
@@ -36,5 +38,9 @@ public enum Failure {
 
     public ApiException error() {
         return new ApiException(this);
+    }
+
+    public ApiException error(String message) {
+        return new ApiException(this, message);
     }
 }

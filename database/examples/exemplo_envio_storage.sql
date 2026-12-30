@@ -7,9 +7,9 @@ begin
     ds_base64_w := 'SGVsbG8gV29ybGQ=';
 
     enviar_arquivo_storage(
-        cd_painel_p    => 1088627,
-        cd_visao_p     => 95507,
-        ds_atributo_p  => 'DS_ARQUIVO',
+        cd_painel_p    => :panel_code,
+        cd_visao_p     => :view_code,
+        ds_atributo_p  => :attribute,
         nm_arquivo_p   => 'teste.txt',
         ds_mime_type_p => 'text/plain',
         ds_base64_p    => ds_base64_w,

@@ -1,6 +1,7 @@
 package br.com.tasystorage.controller;
 
 import br.com.tasystorage.dto.ErrorResponse;
+import br.com.tasystorage.exception.ApiException;
 import br.com.tasystorage.exception.Failure;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.UUID;
@@ -24,5 +25,10 @@ public class Trace {
     public ErrorResponse error(Failure code) {
         failure = code;
         return new ErrorResponse(false, id, code, code.message, elapsed());
+    }
+
+    public ErrorResponse error(ApiException exception) {
+        failure = exception.failure;
+        return new ErrorResponse(false, id, exception.failure, exception.getMessage(), elapsed());
     }
 }

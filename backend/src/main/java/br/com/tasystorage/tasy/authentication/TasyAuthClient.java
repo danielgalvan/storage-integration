@@ -12,10 +12,13 @@ import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
 import java.time.Clock;
 import java.util.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 @Component
 public class TasyAuthClient {
+    private static final Logger LOG = LoggerFactory.getLogger(TasyAuthClient.class);
     private static final String OAUTH = "/resources/public/security/oauth";
     private final TasySettings config;
     private final TasyHttp http;
@@ -64,6 +67,7 @@ public class TasyAuthClient {
                     .build(), SERVICE_UNAVAILABLE);
             int status = response.statusCode();
             if (status < 200 || status >= 300) {
+                LOG.warn("Tasy OAuth returned HTTP {}", status);
                 checkAccountError(response.body());
                 if (previous != null && (status == 400 || status == 401 || status == 403)) return null;
                 if (status >= 500) throw SERVICE_UNAVAILABLE.error();

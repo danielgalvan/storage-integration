@@ -1,7 +1,7 @@
 package br.com.tasystorage.service;
 
-import br.com.tasystorage.config.IntegrationRegistry;
-import br.com.tasystorage.config.IntegrationRegistry.Consumer;
+import br.com.tasystorage.config.AttachmentCatalog;
+import br.com.tasystorage.config.AttachmentCatalog.Entry;
 import br.com.tasystorage.controller.Trace;
 import br.com.tasystorage.dto.*;
 import br.com.tasystorage.tasy.storage.StorageClient;
@@ -10,20 +10,20 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class UploadService {
-    private final IntegrationRegistry registry;
+    private final AttachmentCatalog metadata;
     private final FileValidator validator;
     private final StorageClient client;
 
-    public UploadService(IntegrationRegistry registry, FileValidator validator, StorageClient client) {
-        this.registry = registry;
+    public UploadService(AttachmentCatalog metadata, FileValidator validator, StorageClient client) {
+        this.metadata = metadata;
         this.validator = validator;
         this.client = client;
     }
 
-    public UploadResponse upload(Consumer consumer, UploadRequest input, Trace trace) {
-        trace.panel = input.panelCode();
-        trace.view = input.viewCode();
-        var destination = registry.authorize(consumer, input);
+    public UploadResponse upload(UploadRequest input, Trace trace) {
+        Entry destination = metadata.resolveForUpload(input.viewCode(), input.attribute(), input.panelCode());
+        trace.panel = destination.panelCode();
+        trace.view = destination.viewCode();
         trace.attribute = destination.attribute();
         byte[] bytes = validator.decode(input, trace);
         String path = client.upload(destination, input, bytes);

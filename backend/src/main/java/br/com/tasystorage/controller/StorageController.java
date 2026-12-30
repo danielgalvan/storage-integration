@@ -35,14 +35,14 @@ public class StorageController {
     }
 
     @PostMapping(value = "/upload", consumes = "application/json", produces = "application/json")
-    @Operation(summary = "Envia um arquivo para um destino homologado", responses = {
+    @Operation(summary = "Envia um arquivo ao Storage resolvido no Oracle", responses = {
             @ApiResponse(responseCode = "200", description = "Localização confirmada",
                     content = @Content(schema = @Schema(implementation = UploadResponse.class))),
             @ApiResponse(responseCode = "default", description = "Falha de validação, autorização ou integração",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))})
     public UploadResponse upload(@AuthenticationPrincipal Consumer consumer, @Valid @RequestBody UploadRequest input,
                                  HttpServletRequest request) {
-        return service.upload(consumer, input, Trace.of(request));
+        return service.upload(input, Trace.of(request));
     }
 
     @GetMapping("/status")

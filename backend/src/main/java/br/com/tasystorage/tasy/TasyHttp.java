@@ -12,11 +12,14 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.*;
 import java.util.concurrent.Flow.Subscription;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 @Component
 public class TasyHttp implements AutoCloseable {
+    private static final Logger LOG = LoggerFactory.getLogger(TasyHttp.class);
     private final HttpClient client;
     private final String base;
     private final int timeout;
@@ -49,17 +52,26 @@ public class TasyHttp implements AutoCloseable {
         var pending = client.sendAsync(request, info -> new LimitedBody());
         try {
             var response = pending.get(timeout, TimeUnit.SECONDS);
-            if (response.statusCode() == 503 || response.statusCode() == 429) throw SERVICE_UNAVAILABLE.error();
+            if (response.statusCode() == 503 || response.statusCode() == 429) {
+                LOG.warn("Tasy upstream returned HTTP {} for {}{}", response.statusCode(),
+                        request.uri().getHost(), request.uri().getRawPath());
+                throw SERVICE_UNAVAILABLE.error();
+            }
             if (response.statusCode() == 504 || response.statusCode() == 408) throw TASY_TIMEOUT.error();
             return response;
         } catch (TimeoutException e) {
             pending.cancel(true);
+            LOG.warn("Tasy request timed out for {}{}", request.uri().getHost(), request.uri().getRawPath());
             throw TASY_TIMEOUT.error();
         } catch (InterruptedException e) {
             pending.cancel(true);
             Thread.currentThread().interrupt();
             throw SERVICE_UNAVAILABLE.error();
         } catch (ExecutionException e) {
+            Throwable cause = e.getCause();
+            LOG.warn("Tasy request failed before receiving an HTTP response for {}{} ({})",
+                    request.uri().getHost(), request.uri().getRawPath(),
+                    cause == null ? "unknown" : cause.getClass().getSimpleName());
             if (e.getCause() instanceof HttpTimeoutException) throw TASY_TIMEOUT.error();
             throw onError.error();
         }

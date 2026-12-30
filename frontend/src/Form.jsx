@@ -3,6 +3,7 @@ import {
   Eye,
   EyeOff,
   FileCheck2,
+  ChevronDown,
   Loader2,
   Plug,
   SlidersHorizontal,
@@ -10,16 +11,22 @@ import {
   Wifi,
 } from 'lucide-react'
 import { useState } from 'react'
-import { sizeLabel } from './payload'
+import { selectedFkAttribute, sizeLabel } from './payload'
 
-export function Field({ label, optional, children, ...props }) {
+export function Field({ label, optional, required, error, children, ...props }) {
   return (
-    <label>
+    <label className={error ? 'field invalid' : 'field'}>
       <span>
         {label}
+        {required && <small>Obrigatório</small>}
         {optional && <small>Opcional</small>}
       </span>
-      {children || <input {...props} />}
+      {children || <input aria-invalid={Boolean(error)} {...props} />}
+      {error && (
+        <small className="field-error" role="alert">
+          {error}
+        </small>
+      )}
     </label>
   )
 }
@@ -41,8 +48,18 @@ export function Settings({
   persist,
   togglePersist,
   json,
+  fieldErrors,
+  fieldCheck,
+  fieldCheckError,
+  testFields,
 }) {
   const [visible, toggle] = useState(false)
+  const fkAttribute = destination
+    ? selectedFkAttribute(context, destination)
+    : ''
+  const fkColumn = destination?.fkCandidates?.find(
+    (column) => column.name === fkAttribute,
+  )
   return (
     <aside>
       <section className="card settings">
@@ -97,134 +114,161 @@ export function Settings({
           </span>
           Contexto do Storage
         </h2>
-        {json ? (
-          <p>Os campos de contexto serão lidos diretamente do JSON.</p>
-        ) : (
-          <>
-            <Field
-              label="Visão"
-              inputMode="numeric"
-              placeholder="Código"
-              value={context.viewCode}
-              onChange={(e) =>
-                update('viewCode', e.target.value.replace(/\D/g, ''))
-              }
-            />
-            <Field
-              label="Atributo"
-              placeholder="Nome do atributo"
-              value={context.attribute}
-              onChange={(e) =>
-                update('attribute', e.target.value.trim().toUpperCase())
-              }
-            />
-            <button
-              type="button"
-              className="connect"
-              onClick={lookup}
-              disabled={!context.viewCode || !context.attribute || searching}
-            >
-              {searching ? <Loader2 className="spin" /> : <Search />}
-              {searching ? 'Buscando…' : 'Buscar Storage'}
-            </button>
-            {lookupError && (
-              <p role="alert" className="bad">
-                {lookupError}
-              </p>
+        <Field
+          label="Visão"
+          inputMode="numeric"
+          placeholder="Código"
+          value={context.viewCode}
+          onChange={(e) =>
+            update('viewCode', e.target.value.replace(/\D/g, ''))
+          }
+        />
+        <Field
+          label="Atributo"
+          placeholder="Nome do atributo"
+          value={context.attribute}
+          onChange={(e) =>
+            update('attribute', e.target.value.trim().toUpperCase())
+          }
+        />
+        <button
+          type="button"
+          className="connect"
+          onClick={lookup}
+          disabled={!context.viewCode || !context.attribute || searching}
+        >
+          {searching ? <Loader2 className="spin" /> : <Search />}
+          {searching ? 'Buscando…' : 'Buscar Storage'}
+        </button>
+        {lookupError && (
+          <p role="alert" className="bad">
+            {lookupError}
+          </p>
+        )}
+        {destination && (
+          <section className="lookup" role="status">
+            <strong>
+              {destination.storageValid
+                ? destination.storageName
+                : 'Sem Storage válido'}
+            </strong>
+            <span>{destination.tableName}</span>
+            <span>{destination.tasyUser}</span>
+            {destination.fkAttribute && (
+              <span>FK · {destination.fkAttribute}</span>
             )}
-            {destination && (
-              <section className="lookup" role="status">
-                <strong>
-                  {destination.storageName || 'Sem Storage configurado'}
-                </strong>
-                <span>{destination.tableName}</span>
-                <span>
-                  Painel {destination.panelCode} · {destination.tasyUser}
-                </span>
-                <span>FK · {destination.fkAttribute}</span>
-                {!persist && destination.additionalFields?.length > 0 && (
-                  <span>
-                    Campos adicionais ·{' '}
-                    {destination.additionalFields
-                      .map(
-                        (field) =>
-                          field.name +
-                          (field.required === 'S'
-                            ? ' (obrigatório)'
-                            : ' (opcional)'),
-                      )
-                      .join(', ')}
-                  </span>
-                )}
-                <small>
-                  {destination.authenticated
-                    ? 'Oracle · OPS_Projetos · sessão autenticada no Tasy'
-                    : 'Oracle · OPS_Projetos · não foi possível validar a sessão do Tasy.'}
-                </small>
-                {destination.canPersist ? (
-                  <label className="bind-option">
-                    <input
-                      type="checkbox"
-                      checked={persist}
-                      onChange={(e) => togglePersist(e.target.checked)}
-                    />
-                    Vincular e salvar no Tasy
-                  </label>
-                ) : (
-                  <small>
-                    {!destination.authenticated
-                      ? 'Valide a sessão do Tasy e busque o Storage novamente.'
-                      : destination.storageName
-                        ? 'Esta chave permite apenas consultar o destino.'
-                        : 'A visão precisa de um Storage ativo para inclusão.'}
-                  </small>
-                )}
-              </section>
+            {!persist && destination.additionalFields?.length > 0 && (
+              <span>
+                Campos adicionais ·{' '}
+                {destination.additionalFields
+                  .map(
+                    (field) =>
+                      field.name +
+                      (field.required === 'S'
+                        ? ' (obrigatório)'
+                        : ' (opcional)'),
+                  )
+                  .join(', ')}
+              </span>
             )}
-            {persist && destination && (
-              <>
-                <Field
-                  label={'FK · ' + destination.fkAttribute}
-                  autoComplete="off"
-                  placeholder="Valor do registro pai"
-                  value={context.fk || ''}
-                  onChange={(e) => update('fk', e.target.value)}
+            <small>
+              {destination.authenticated
+                ? 'Oracle · OPS_Projetos · sessão autenticada no Tasy'
+                : 'Oracle · OPS_Projetos · não foi possível validar a sessão do Tasy.'}
+            </small>
+            {destination.storageValid && destination.canPersist ? (
+              <label className="bind-option">
+                <input
+                  type="checkbox"
+                  checked={persist}
+                  onChange={(e) => togglePersist(e.target.checked)}
                 />
-                {destination.additionalFields.map((col) => (
-                  <Field
-                    key={col.name}
-                    label={col.name}
-                    optional={col.required !== 'S'}
-                    autoComplete="off"
-                    value={context.additionalFields?.[col.name] || ''}
-                    onChange={(e) =>
-                      update('additionalFields', {
-                        ...context.additionalFields,
-                        [col.name]: e.target.value,
-                      })
-                    }
-                  />
-                ))}
-              </>
+                Vincular e salvar no Tasy
+              </label>
+            ) : (
+              destination.storageValid && !destination.authenticated && (
+                <small>
+                  Valide a sessão do Tasy e busque o Storage novamente.
+                </small>
+              )
             )}
-            {!persist && !destination && (
-              <details className="manual-panel">
-                <summary>Painel do Tasy (avançado)</summary>
-                <p>
-                  Código interno da tela. A busca identifica o painel pela visão
-                  e pelo atributo.
-                </p>
+          </section>
+        )}
+        {persist && destination && !json && (
+          <>
+            {destination.fkCandidates?.length > 1 && (
+              <Field label="Coluna FK" error={fieldErrors.fkAttribute}>
+                <div className="select-wrap">
+                  <select
+                    aria-label="Coluna FK"
+                    aria-invalid={Boolean(fieldErrors.fkAttribute)}
+                    value={fkAttribute}
+                    onChange={(e) => update('fkAttribute', e.target.value)}
+                  >
+                    <option value="">Selecione a FK</option>
+                    {destination.fkCandidates.map((column) => (
+                      <option key={column.name} value={column.name}>
+                        {column.name}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown aria-hidden="true" />
+                </div>
+              </Field>
+            )}
+            <Field
+              label={
+                'FK · ' +
+                (fkAttribute || 'selecione a coluna')
+              }
+              autoComplete="off"
+              placeholder={fkAttribute ? `Valor de ${fkAttribute}` : 'Selecione a coluna FK'}
+              value={context.fk || context.additionalFields?.[fkAttribute] || ''}
+              error={fieldErrors.fk}
+              required
+              inputMode={fkColumn?.type === 'NUMBER' ? 'numeric' : undefined}
+              maxLength={fkColumn?.type === 'NUMBER' ? 18 : fkColumn?.length}
+              onChange={(e) => update('fk', e.target.value)}
+            />
+            {destination.additionalFields
+              .filter((col) => col.name !== fkAttribute)
+              .map((col) => (
                 <Field
-                  label="Painel"
-                  optional
-                  inputMode="numeric"
-                  placeholder="Para envio avulso"
-                  value={context.panelCode}
+                  key={col.name}
+                  label={col.name}
+                  optional={col.required !== 'S'}
+                  required={col.required === 'S'}
+                  error={fieldErrors['additionalFields.' + col.name]}
+                  autoComplete="off"
+                  inputMode={col.type === 'NUMBER' ? 'numeric' : undefined}
+                  maxLength={col.type === 'NUMBER' ? 18 : col.length}
+                  value={context.additionalFields?.[col.name] || ''}
                   onChange={(e) =>
-                    update('panelCode', e.target.value.replace(/\D/g, ''))
+                    update('additionalFields', {
+                      ...context.additionalFields,
+                      [col.name]: e.target.value,
+                    })
                   }
                 />
-              </details>
+              ))}
+            <button
+              type="button"
+              className="connect test-fields"
+              onClick={testFields}
+            >
+              <FileCheck2 />
+              Testar campos
+            </button>
+            <small className="test-fields-hint">
+              Confere formato e obrigatoriedade sem gravar no Tasy.
+            </small>
+            {fieldCheck && (
+              <p
+                role="status"
+                className={fieldCheckError ? 'bad' : 'good'}
+              >
+                {fieldCheck}
+              </p>
             )}
           </>
         )}
@@ -259,7 +303,7 @@ export function FilePicker({ value, select }) {
       <input
         type="file"
         aria-label="Selecionar arquivo"
-        accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.txt"
+        accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.txt,.xls,.xlsx"
         onChange={(e) => {
           choose(e.target.files[0])
           e.target.value = ''
@@ -290,3 +334,4 @@ export function FilePicker({ value, select }) {
     </label>
   )
 }
+

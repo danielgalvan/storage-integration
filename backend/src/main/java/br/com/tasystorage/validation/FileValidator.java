@@ -16,7 +16,9 @@ public class FileValidator {
     private static final Pattern NAME = Pattern.compile("[\\p{L}\\p{N}_-][\\p{L}\\p{N} ._()\\-]{0,245}\\.[a-zA-Z0-9]{1,5}");
     private static final Map<String, String> TYPES = Map.of(
             "pdf", "application/pdf", "txt", "text/plain", "jpg", "image/jpeg", "jpeg", "image/jpeg",
-            "png", "image/png", "gif", "image/gif", "webp", "image/webp");
+            "png", "image/png", "gif", "image/gif", "webp", "image/webp",
+            "xls", "application/vnd.ms-excel",
+            "xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     private final int limit;
 
     public FileValidator(StorageSettings settings) {
@@ -71,8 +73,33 @@ public class FileValidator {
             case "image/webp" -> starts(bytes, "RIFF") && bytes.length >= 12
                     && "WEBP".equals(new String(bytes, 8, 4, StandardCharsets.US_ASCII));
             case "text/plain" -> validText(bytes);
+            case "application/vnd.ms-excel" -> starts(bytes, "\u00d0\u00cf\u0011\u00e0\u00a1\u00b1\u001a\u00e1")
+                    && (new String(bytes, StandardCharsets.UTF_16LE).contains("Workbook")
+                    || new String(bytes, StandardCharsets.UTF_16LE).contains("Book"));
+            case "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" -> spreadsheetZip(bytes);
             default -> false;
         };
+    }
+
+    private boolean spreadsheetZip(byte[] bytes) {
+        boolean workbook = false, types = false;
+        long expanded = 0;
+        int entries = 0;
+        byte[] buffer = new byte[8192];
+        try (var zip = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(bytes))) {
+            java.util.zip.ZipEntry entry;
+            while ((entry = zip.getNextEntry()) != null) {
+                if (++entries > 10000) return false;
+                workbook |= entry.getName().equals("xl/workbook.xml");
+                types |= entry.getName().equals("[Content_Types].xml");
+                int count;
+                while ((count = zip.read(buffer)) != -1) {
+                    expanded += count;
+                    if (expanded > 100L * 1024 * 1024) return false;
+                }
+            }
+            return workbook && types;
+        } catch (java.io.IOException ex) { return false; }
     }
 
     private boolean starts(byte[] bytes, String signature) {

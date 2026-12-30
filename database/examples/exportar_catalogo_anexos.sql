@@ -1,4 +1,4 @@
--- SQL*Plus / SQLcl. Execute no ambiente de destino. Informe somente as visões autorizadas.
+-- SQL*Plus / SQLcl. Vincule :view_code e :attribute antes de executar.
 -- O resultado é um catálogo de metadados, sem anexos, registros ou credenciais.
 whenever sqlerror exit failure rollback
 set echo off feedback off heading off pagesize 0 verify off linesize 32767 trimspool on
@@ -15,7 +15,8 @@ with campos as (
       join tasy.tabela_visao_atributo a on a.nr_sequencia = v.nr_sequencia
       join all_tab_columns t on t.owner = 'TASY' and t.table_name = v.nm_tabela
                              and t.column_name = a.nm_atributo
-     where v.nr_sequencia in (95507, 92805, 10025465)
+     where v.nr_sequencia = :view_code
+       and a.nm_atributo = upper(trim(:attribute))
        and a.ie_componente = 'sf' and a.ie_readonly = 'N' and t.data_type = 'VARCHAR2'
        and o.nr_seq_ativacao is not null
        and exists (select 1 from all_constraints pk join all_cons_columns pc

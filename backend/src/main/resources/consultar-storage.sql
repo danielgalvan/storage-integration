@@ -1,21 +1,20 @@
 with campos as (
     select v.nr_sequencia visao, o.nr_sequencia painel, o.nr_seq_ativacao criterio,
            o.cd_funcao funcao, trim(both '/' from f.ds_rota) rota, v.nm_tabela tabela,
-           a.nm_atributo atributo, upper(trim(a.ds_valores)) destino, t.char_length tamanho
-      from tasy.tabela_visao v
-      join tasy.objeto_schematic o on o.nr_seq_visao = v.nr_sequencia and o.nm_tabela = v.nm_tabela
-      join tasy.funcao f on f.cd_funcao = o.cd_funcao
-      join tasy.tabela_visao_atributo a on a.nr_sequencia = v.nr_sequencia
-      join all_tab_columns t on t.owner = 'TASY' and t.table_name = v.nm_tabela
-                             and t.column_name = a.nm_atributo
-     where v.nr_sequencia = ? and a.nm_atributo = ?
-       and a.ie_componente = 'sf' and t.data_type = 'VARCHAR2'
-       and o.nr_seq_ativacao is not null
-       and exists (select 1 from all_constraints pk join all_cons_columns pc
+           a.nm_atributo atributo, case when a.ie_componente = 'sf' then upper(trim(a.ds_valores)) end destino,
+           case when t.data_type = 'VARCHAR2' and a.ie_componente = 'sf' and exists (select 1 from all_constraints pk join all_cons_columns pc
                      on pc.owner=pk.owner and pc.constraint_name=pk.constraint_name
                     where pk.owner='TASY' and pk.table_name=v.nm_tabela and pk.constraint_type='P'
                       and pk.status='ENABLED' group by pk.constraint_name
                    having count(*)=1 and max(pc.column_name)='NR_SEQUENCIA')
+                then t.char_length end tamanho
+      from tasy.tabela_visao v
+      left join tasy.objeto_schematic o on o.nr_seq_visao = v.nr_sequencia and o.nm_tabela = v.nm_tabela
+      left join tasy.funcao f on f.cd_funcao = o.cd_funcao
+      join tasy.tabela_visao_atributo a on a.nr_sequencia = v.nr_sequencia
+      left join all_tab_columns t on t.owner = 'TASY' and t.table_name = v.nm_tabela
+                             and t.column_name = a.nm_atributo
+     where v.nr_sequencia = ? and a.nm_atributo = ?
 ), colunas as (
     select a.nr_sequencia visao, a.nm_atributo nome, t.data_type tipo, t.char_length tamanho,
            a.ie_obrigatorio obrigatorio, case when exists (

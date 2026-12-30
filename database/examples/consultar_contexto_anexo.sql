@@ -1,4 +1,4 @@
--- Somente leitura. Informe :visao e :atributo, por exemplo 10025465 e DS_ARQUIVO.
+-- Somente leitura. Vincule :visao e :atributo antes de executar.
 -- O resultado lista todas as FKs simples da tabela. A integração escolhe o vínculo
 -- de negócio e fornece o valor da chave. Uma visão pode ter mais de uma FK obrigatória.
 with campo as (

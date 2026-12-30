@@ -6,39 +6,21 @@ O backend lê o cadastro de `integracoes` em `tasy-credentials.yml` a cada novo 
 
 ## Anexos vinculados
 
-Em **Buscar Storage**, informe visão e atributo. O painel é o código interno da tela usado para preparar e salvar o registro. A API resolve esse código no Oracle da OPS_Projetos em cada requisição. A busca usa a API Key do consumidor e verifica a sessão técnica de `integracoes`. Uma sessão válida indica que o usuário conseguiu autenticar. A permissão de inclusão depende também das regras locais e dos acessos do usuário no painel.
+Em **Buscar Storage**, informe visão e atributo. O painel é o código interno da tela usado para preparar e salvar o registro. A API resolve esse código no Oracle da OPS_Projetos em cada requisição. Uma chave ativa pode chamar todos os endpoints. O Tasy valida a sessão técnica e os acessos funcionais de `integracoes`.
 
 ### Consulta por visão e atributo
 
-1. Configure a [conexão de leitura](instalacao.md#consulta-de-storage). O [SQL da API](../backend/src/main/resources/consultar-storage.sql) recebe o código da visão e o atributo como parâmetros JDBC. A tabela vem de `TABELA_VISAO` e o destino de `TABELA_VISAO_ATRIBUTO.DS_VALORES`. A consulta verifica a existência de Storage ativo com caminho gravável.
-2. Em [integrations.yml](../config/integrations.example.yml), libere a visão, o painel e o atributo para o consumidor. Em `attachments`, selecione a FK por `fk-attribute` quando houver várias e liste em `additional-fields` os demais campos permitidos, incluindo as outras FKs obrigatórias. Se a visão corresponder a vários painéis, defina `panel-code` na regra. A configuração exige um único painel por visão e atributo.
-3. Use `writers: []` para consulta. Para autorizar inclusão em homologação, informe em `writers` o nome do consumidor da API que pode criar registros naquele destino. Reinicie a API após editar as regras. A tela pede confirmação antes de salvar. O controle de escrita vale também para chamadas HTTP diretas.
+1. Configure a [conexão de leitura](instalacao.md#consulta-de-storage). O [SQL da API](../backend/src/main/resources/consultar-storage.sql) recebe o código da visão e o atributo como parâmetros JDBC em cada busca. A tabela vem de `TABELA_VISAO` e o destino de `TABELA_VISAO_ATRIBUTO.DS_VALORES`. A consulta verifica a existência de Storage ativo com caminho gravável.
+2. Não há cadastro de visão, atributo, painel ou escritor em `integrations.yml`. Uma chave ativa pode chamar os endpoints. Se o Oracle retornar vários painéis, a API usa o primeiro; se houver várias FKs, envie `fkAttribute` para escolher o vínculo.
+3. A tela pede confirmação antes de criar um registro. O Tasy valida a permissão do usuário técnico em cada operação, inclusive chamadas HTTP diretas.
 
 ### Chamadas com X-API-Key
 
-Envie `POST /api/v1/storage/lookup` com JSON usando os campos abaixo.
+Envie `POST /api/v1/storage/lookup` com `viewCode` numérico e `attribute` textual no JSON. Ambos são valores do pedido, sem valores padrão no projeto.
 
-```json
-{"viewCode":10025465,"attribute":"DS_ARQUIVO"}
-```
+`storageName` vem do Oracle e `source` retorna `ORACLE`. A resposta inclui `panelCode`, `tableName`, `fkAttribute`, `additionalFields`, `tasyUser`, `authenticated` e `canPersist`. `additionalFields` também inclui as FKs secundárias para que o consumidor possa informar vínculos exigidos pelo Tasy. Em indisponibilidade ou timeout do Tasy, a consulta pode retornar HTTP 200 com os dois indicadores em `false`.
 
-`storageName` vem do Oracle e `source` retorna `ORACLE`. A resposta inclui `panelCode`, `tableName`, `fkAttribute`, `additionalFields`, `tasyUser`, `authenticated` e `canPersist`. Em indisponibilidade ou timeout do Tasy, a consulta pode retornar HTTP 200 com os dois indicadores em `false`.
-
-Para criar um vínculo, envie `POST /api/v1/storage/attachments` com o valor da chave pai em `fk`. Preserve os zeros à esquerda de chaves textuais. O exemplo usa valores fictícios que devem ser substituídos por identificadores válidos de homologação.
-
-```json
-{
-  "viewCode": 10025465,
-  "attribute": "DS_ARQUIVO",
-  "fk": "0000000001",
-  "additionalFields": {"NR_SEQ_DOCUMENTO": 1, "DS_TITULO": "Teste"},
-  "fileName": "teste.txt",
-  "contentType": "text/plain",
-  "base64": "VGVzdGU="
-}
-```
-
-Para a visão de análise da Auditoria, informe a sequência da análise em `fk` e omita `additionalFields`. O servidor prepara o registro com `new-record`, envia o arquivo por `/resources/files`, executa `persist` com o atributo e `attachedFile` e relê o vínculo por `datasource`. O sucesso exige a sequência, a FK, os campos enviados e a URI definitiva do Storage previsto. Em `TASY_PERSIST_UNCONFIRMED`, consulte o vínculo no Tasy antes de reenviar. Uma falha de releitura pode ocorrer depois da inclusão.
+Para criar um vínculo, envie `POST /api/v1/storage/attachments` com os mesmos `viewCode` e `attribute` da consulta, a chave pai em `fk` e os campos adicionais necessários. Preserve os zeros à esquerda de chaves textuais. Sem `panelCode`, a API tenta os painéis retornados pelo catálogo somente na etapa `new-record` e usa o primeiro que preparar o registro; faz um único upload e um único `persist`. Com `panelCode`, limita a operação ao painel informado. O servidor envia os valores informados a `new-record` em `paramsByName` e ao registro em `persist`, envia o arquivo por `/resources/files`, executa `persist` com o atributo e `attachedFile` e relê o vínculo por `datasource`. A resposta inclui o painel usado. O sucesso exige a sequência, a FK, os campos enviados e a URI definitiva do Storage resolvido. Uma validação de negócio explícita do Tasy retorna HTTP 422 com `errorCode: TASY_VALIDATION_FAILED`; a mensagem do testador identifica a tabela, o atributo e, quando reconhecido, o campo exigido pelo Tasy. Em `TASY_PERSIST_UNCONFIRMED`, consulte o vínculo no Tasy antes de reenviar. Uma falha de releitura pode ocorrer depois da inclusão.
 
 ## Evidências do projeto Java auditoria
 
@@ -73,12 +55,12 @@ O cadastro do UUID confirma o destino temporário. O 404 indica indisponibilidad
 | Formato já gravado | As 49 URIs com esquema `tasy-storage://` em `PESSOA_DOCUMENTACAO.DS_ARQUIVO` seguem o formato `tasy-storage://PERSON_FILES.<UUID>/…`. A contagem agregada abrange a tabela, sem identificar a visão de origem de cada registro. |
 | Envio direto com `integracoes` | Um único `POST /resources/files` com `feature-code: 32` e a parte `file` contendo um TXT sintético de 70 bytes retornou HTTP 200. O UUID da URI corresponde a `TEMP` em `TASY.FILE_STORAGE_PATH`. |
 | Leitura da URI recebida | HTTP 200 com conteúdo idêntico na sessão de envio. HTTP 404 com outro token cerca de cinco segundos depois. |
-| Frontend local | A API recebeu painel, visão e atributo corretos. A chave `TESTES` não autorizava essa combinação e a API respondeu HTTP 403 `ACCESS_DENIED` antes de contatar o Tasy. |
-| API isolada, sem acesso ao Tasy | Com a combinação autorizada somente no teste e `standalone-confirmed: false`, a API respondeu HTTP 502 `STORAGE_DESTINATION_UNCONFIRMED` sem devolver `storagePath`. |
+| Frontend local, versão anterior | A API recebeu painel, visão e atributo corretos. Naquele momento, a chave `TESTES` não autorizava essa combinação e a API respondeu HTTP 403 `ACCESS_DENIED` antes de contatar o Tasy. A regra por contexto foi removida depois. |
+| API isolada, sem acesso ao Tasy | Na versão anterior, com `standalone-confirmed: false`, a API respondeu HTTP 502 `STORAGE_DESTINATION_UNCONFIRMED` sem devolver `storagePath`. A resolução atual é feita pelos parâmetros e metadados do Oracle. |
 
 O multipart observado permite informar a função. Não há evidência de que receba visão, painel ou atributo. O teste direto não executou `new-record` nem `persist` e não vinculou um documento a uma pessoa. Para confirmar como o Tasy transfere o arquivo para `PERSON_FILES`, falta observar a operação de salvamento dessa tela em homologação e verificar se ela admite finalização independente.
 
-**Compatibilidade da URI.** Um teste local com UUIDs fictícios mostrou que `IntegrationRegistry` recusa o sublinhado de `PERSON_FILES` no prefixo e que `StorageClient` exige `URI.getHost()`, que retorna `null` nesse formato. Antes de habilitar esse destino, será necessário validar a autoridade do esquema `tasy-storage` conforme o formato homologado, preservando a exigência de prefixo exato e as verificações do caminho.
+**Compatibilidade da URI.** A validação atual usa `URI.getRawAuthority()` para aceitar o formato `tasy-storage://<NM_STORAGE>.<UUID>/...`, inclusive nomes de Storage com sublinhado, e exige que o prefixo corresponda ao Storage resolvido no Oracle.
 
 ## Comparação dos fluxos de inclusão de anexos em 28/12/2026
 
@@ -89,7 +71,7 @@ O passo que distingue os fluxos é o tratamento da URI **depois do upload**. Os 
 | Análise nas auditorias | `new-record` no painel, com `NR_SEQ_ANALISE`. Valida a sequência e o vínculo recebidos. | `POST /resources/files` | Chama `POST …/persist?view-code=95507` com `acao=INSERT`, `registro.DS_ARQUIVO` e `attachedFile.DS_ARQUIVO`. | Relê os anexos da análise no Oracle e procura a sequência criada. |
 | Ocorrência nas auditorias | Valida o arquivo e a data, sem `new-record`. | `POST /resources/files` com `feature-code: 1306` | Passa a URI a `INTERFACE_CADASTRO_OCORRENCIA_PCK.SALVAR_ANEXO` e confirma a transação. | Relê os anexos da ocorrência e procura a sequência criada. |
 | Componente de arquivo do Tasy HTML5 | Associa o campo do registro a `attachedFile[atributo]`. | `POST /resources/files` com a parte `file` | Ao salvar o painel, envia o registro e `attachedFile` juntos em `POST …/persist` para inclusão ou `PUT …/update` para alteração. | Fluxo identificado no cliente HTML5. O salvamento da visão de pessoas não foi executado. |
-| API V1 | Autoriza visão, painel e atributo. Bloqueia destinos sem confirmação de uso independente. | Para destinos habilitados, `POST /resources/files` com `feature-code` opcional. | Verifica o prefixo e a sintaxe da própria URI recebida. Não chama o painel nem uma rotina de negócio. | Não retorna uma URI temporária como sucesso para este contexto. |
+| API V1 | Autentica a API Key e resolve visão, painel e atributo no Oracle. | `POST /resources/files` com o código funcional resolvido. | Confirma que a URI retornada pertence ao Storage informado pelo Oracle. Não chama o painel nem uma rotina de negócio no fluxo avulso. | Não retorna uma URI temporária como sucesso para este contexto. |
 
 Na análise, Java e Python preenchem `file` e `stored` com a mesma URI do upload, `attribute` com `DS_ARQUIVO` e `saveOnBase` com `false`. O cliente HTML5 define esse último indicador pelo tipo do atributo. Para `VARCHAR2`, o valor é falso. Ele não confirma a transferência do arquivo. O Java aplica os cabeçalhos funcionais do painel ao `new-record` e ao `persist`. O Python também os envia no multipart da análise (`active-feature-code: 1284`, `feature-code: 1365`, `feature-route: corplsam`).
 
@@ -181,12 +163,12 @@ Para um teste direto, obter o contrato de uma operação de Storage independente
 
 ## Decisão e homologação
 
-Manter `standalone-confirmed: false` para esse fluxo. A URI inicial não deve ser entregue ao consumidor como `storagePath` definitivo. A API usa visão, painel e atributo para resolver uma combinação autorizada localmente. Somente `feature-code` opcional segue para o multipart.
+Uma chave ativa pode chamar `/upload` e `/attachments` para qualquer contexto válido. A API consulta o Storage no Oracle a cada chamada e exige que o caminho retornado corresponda ao Storage encontrado. Uma URI de `TEMP` não é entregue como caminho definitivo. O Tasy ainda valida as permissões do usuário técnico.
 
 1. Correlacionar o envio e o salvamento do mesmo anexo em homologação. Comparar a URI retornada por `POST /resources/files`, o valor de `attachedFile`, a resposta do painel e o parâmetro `:DS_ARQUIVO` enviado ao Oracle.
 2. Capturar o fluxo com tokens, cookies e conteúdo removidos. Conferir os códigos de função e verificar se existe uma operação de finalização independente de um registro de negócio. Validar separadamente as respostas de senha expirada e usuário bloqueado.
 3. Comparar a URI inicial ao caminho vinculado, verificar a retenção após encerrar a sessão e após a limpeza de temporários. Solicitar ao responsável pelo Tasy a confirmação do armazenamento independente para cada contexto e prefixo.
-4. Somente após essa confirmação, ajustar `path-prefix` e `standalone-confirmed`. O prefixo termina em barra. Se a operação depender de persistência de negócio, manter desativada. A V1 não inventa uma etapa de finalização.
+4. Se o Tasy devolver `TEMP` no upload avulso, usar o fluxo `/attachments` para vincular o arquivo pelo painel e confirmar a URI definitiva. A V1 não inventa uma etapa de finalização.
 5. Validar tamanho, caracteres acentuados, renovação e concorrência. Um retorno inesperado após o POST exige conciliação antes de qualquer reenvio. Não há repetição automática do upload.
 
 Se o consumidor desfizer sua transação após o upload, o arquivo poderá ficar órfão. O responsável pela integração deve definir reconciliação e limpeza com a equipe de Storage.

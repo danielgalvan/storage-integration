@@ -14,6 +14,7 @@ import {
   FileUp,
   ListStart,
   Loader2,
+  LockKeyhole,
   Send,
   Trash2,
 } from 'lucide-react'
@@ -26,11 +27,16 @@ import {
   lookupStorage,
   loadTestKey,
   testSession,
+  validateFields,
 } from './api'
 import {
   defaultLimit,
+  detectType,
+  completedFileName,
   emptyContext,
   attachmentFields,
+  attachmentValidation,
+  selectedFkAttribute,
   emptyFile,
   checkContext,
   makePayload,
@@ -97,25 +103,35 @@ export default function App() {
   const [manual, setManual] = useState(emptyFile)
   const [local, setLocal] = useState(emptyFile)
   const [raw, setRaw] = useState('')
-  const needsLookup =
-    mode !== 2 && !destination && !context.panelCode && context.viewCode && context.attribute
+  const storageReady = Boolean(
+    destination?.storageValid && destination.storageName?.trim(),
+  )
   const endpoint =
     '/api/v1/storage/' +
-    (needsLookup
-      ? 'lookup'
-      : destination || (mode === 2 && /"fk"\s*:/.test(raw))
-        ? 'attachments'
-        : 'upload')
+    (!storageReady ? 'lookup' : persist ? 'attachments' : 'upload')
   const [checked, setChecked] = useState(null)
   const [error, setError] = useState('')
+  const [fieldErrors, setFieldErrors] = useState({})
+  const [fieldCheck, setFieldCheck] = useState('')
+  const [fieldCheckError, setFieldCheckError] = useState(false)
   const [busy, setBusy] = useState('')
   const [result, setResult] = useState(null)
   const [preview, setPreview] = useState(null)
   const [copied, setCopied] = useState(false)
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const pendingUpload = useRef(null)
+  const confirmDialog = useRef(null)
   const timer = useRef()
   const lock = useRef(false)
   const file = mode === 0 ? manual : local
   const max = status.max || defaultLimit
+  useEffect(() => {
+    const dialog = confirmDialog.current
+    if (!dialog) return
+    if (confirmOpen && !dialog.open) dialog.showModal()
+    if (!confirmOpen && dialog.open) dialog.close()
+  }, [confirmOpen])
+
   let docs = ''
   try {
     docs = baseUrl(url) + '/swagger-ui.html'
@@ -134,6 +150,14 @@ export default function App() {
   }
   function clearDestination() {
     setDestination(null)
+    setManual(emptyFile)
+    setLocal(emptyFile)
+    setRaw('')
+    setMode(0)
+    setPreview(null)
+    clearFeedback()
+    setFieldErrors({})
+    setFieldCheck('')
     setLookupError('')
     setPersist(false)
     setContext(({ viewCode, attribute }) => ({
@@ -146,7 +170,6 @@ export default function App() {
   function lookup() {
     action('lookup', async () => {
       clearDestination()
-      clearFeedback()
       try {
         const data = {
           viewCode: Number(context.viewCode),
@@ -163,12 +186,36 @@ export default function App() {
   }
   function reset() {
     clearDestination()
-    clearFeedback()
-    setManual(emptyFile)
-    setLocal(emptyFile)
-    setRaw('')
     setContext(emptyContext)
-    setMode(0)
+  }
+  async function checkReferences(data) {
+    const { base64, fileName, contentType, ...fields } = data
+    const res = await validateFields(url, secret, fields)
+    if (!res.ok) throw Error(res.data.message)
+    const errors = {}
+    for (const [name, message] of Object.entries(res.data.fieldErrors || {})) {
+      errors[name === selectedFkAttribute(context, destination) ? 'fk' : 'additionalFields.' + name] = message
+    }
+    setFieldErrors(errors)
+    setFieldCheckError(!res.data.valid)
+    setFieldCheck(res.data.valid ? 'Referências conferidas no Oracle.' : 'Revise os campos destacados.')
+    if (!res.data.valid) throw Error('Corrija as referências destacadas antes de enviar.')
+  }
+  function testFields() {
+    action('fields', async () => {
+      const errors = attachmentValidation(context, destination)
+      setFieldErrors(errors)
+      if (Object.keys(errors).length) {
+        setFieldCheckError(true)
+        setFieldCheck('Revise os campos destacados.')
+        return
+      }
+      await checkReferences({
+        viewCode: Number(context.viewCode),
+        attribute: context.attribute,
+        ...attachmentFields(context, destination),
+      })
+    })
   }
   async function copy(value) {
     try {
@@ -183,16 +230,56 @@ export default function App() {
     }
   }
   function payload() {
-    if (mode === 2) return parseJson(raw)
+    if (!storageReady)
+      throw Error('Busque um Storage válido antes de continuar.')
+    if (mode === 2) {
+      setFieldErrors({})
+      const data = parseJson(raw)
+      const panels = destination.panelCodes?.length
+        ? destination.panelCodes
+        : destination.panelCode
+          ? [destination.panelCode]
+          : []
+      const fkCandidates = destination.fkCandidates || []
+      if (
+        data.viewCode !== Number(context.viewCode) ||
+        data.attribute !== context.attribute ||
+        (data.panelCode != null && !panels.includes(data.panelCode)) ||
+        (data.fk != null && fkCandidates.length > 1 && !data.fkAttribute) ||
+        (data.fkAttribute != null &&
+          fkCandidates.length > 0 &&
+          !fkCandidates.some((candidate) => candidate.name === data.fkAttribute))
+      ) {
+        throw Error(
+          'A visão, o atributo e o painel do JSON devem corresponder ao Storage consultado.',
+        )
+      }
+      const autoSelectPanel =
+        data.fk != null && (destination.panelCodes?.length || 0) > 1
+      if (data.panelCode == null && destination.panelCode && !autoSelectPanel)
+        data.panelCode = destination.panelCode
+      if (Boolean(data.fk != null) !== persist) {
+        throw Error('Confira a opção de vínculo e a FK informada no JSON.')
+      }
+      return data
+    }
     const data = makePayload(file, context)
-    if (persist) return { ...data, ...attachmentFields(context, destination) }
+    if (persist) {
+      const errors = attachmentValidation(context, destination)
+      setFieldErrors(errors)
+      if (Object.keys(errors).length)
+        throw Error('Corrija os campos destacados antes de continuar.')
+      return { ...data, ...attachmentFields(context, destination) }
+    }
+    setFieldErrors({})
+    if (destination.panelCode) data.panelCode = destination.panelCode
     return data
   }
   function validate(data, show = false) {
     const validation = inspect(data, max, show)
     setChecked({ size: validation.size })
     if (show) {
-      if (validation.type === 'text/plain')
+      if (!['application/pdf', 'image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(validation.type))
         throw Error('Prévia disponível apenas para PDFs e imagens.')
       setPreview(validation)
     }
@@ -271,22 +358,34 @@ export default function App() {
       const data = payload()
       checkContext(data)
       validate(data)
-      if (
-        data.fk != null &&
-        !window.confirm(
-          'Incluir o anexo no registro vinculado no Tasy? Essa ação grava um novo registro.',
-        )
-      )
+      if (data.fk != null) {
+        await checkReferences(data)
+        pendingUpload.current = data
+        setConfirmOpen(true)
         return
-      const res = await callApi(url, secret, data)
-      setResult(res)
-      setStatus((s) => ({
-        ...s,
-        backend: true,
-        tasy: res.ok ? true : s.tasy,
-        note: '',
-      }))
+      }
+      await submit(data)
     })
+  }
+  async function submit(data) {
+    const res = await callApi(url, secret, data)
+    setResult(res)
+    setStatus((s) => ({
+      ...s,
+      backend: true,
+      tasy: res.ok ? true : s.tasy,
+      note: '',
+    }))
+  }
+  function cancelUpload() {
+    pendingUpload.current = null
+    setConfirmOpen(false)
+  }
+  function confirmUpload() {
+    const data = pendingUpload.current
+    pendingUpload.current = null
+    setConfirmOpen(false)
+    if (data) action('upload', () => submit(data))
   }
   function select(item) {
     action('read', async () => {
@@ -360,9 +459,15 @@ export default function App() {
             persist={persist}
             togglePersist={(v) => {
               setPersist(v)
+              setFieldErrors({})
+              setFieldCheck('')
               setResult(null)
             }}
             json={mode === 2}
+            fieldErrors={fieldErrors}
+            fieldCheck={fieldCheck}
+            fieldCheckError={fieldCheckError}
+            testFields={testFields}
             update={(k, v) => {
               if (k === 'viewCode' || k === 'attribute') {
                 clearDestination()
@@ -372,192 +477,268 @@ export default function App() {
                   attribute: context.attribute,
                   [k]: v,
                 })
+              } else if (k === 'fkAttribute') {
+                const previous = selectedFkAttribute(context, destination)
+                const fields = { ...context.additionalFields }
+                if (previous)
+                  fields[previous] = context.fk || fields[previous] || ''
+                const nextFk = v ? fields[v] || '' : ''
+                setContext({
+                  ...context,
+                  fkAttribute: v,
+                  fk: nextFk,
+                  additionalFields: fields,
+                })
+              } else if (k === 'fk') {
+                const selected = selectedFkAttribute(context, destination)
+                const fields = { ...context.additionalFields }
+                if (selected) delete fields[selected]
+                setContext({
+                  ...context,
+                  fk: v,
+                  fkAttribute: context.fkAttribute || selected,
+                  additionalFields: fields,
+                })
               } else setContext({ ...context, [k]: v })
+              setFieldErrors({})
+              setFieldCheck('')
+              setError('')
               setResult(null)
             }}
           />
-          <div className="workspace">
-            <section className="card">
-              <div className="tabs row">
-                <div role="tablist" aria-label="Origem do conteúdo">
-                  {tabs.map(([title, Icon], i) => (
-                    <button
-                      role="tab"
-                      key={title}
-                      aria-selected={mode === i}
-                      onClick={() => {
-                        if (i === 2 || mode === 2) clearDestination()
-                        setMode(i)
-                        clearFeedback()
-                      }}
-                    >
-                      <Icon />
-                      {title}
-                    </button>
-                  ))}
+          {storageReady ? (
+            <div className="workspace">
+              <section className="card">
+                <div className="tabs row">
+                  <div role="tablist" aria-label="Origem do conteúdo">
+                    {tabs.map(([title, Icon], i) => (
+                      <button
+                        role="tab"
+                        key={title}
+                        aria-selected={mode === i}
+                        onClick={() => {
+                          setMode(i)
+                          clearFeedback()
+                        }}
+                      >
+                        <Icon />
+                        {title}
+                      </button>
+                    ))}
+                  </div>
+                  <small>Até {sizeLabel(max)}</small>
                 </div>
-                <small>Até {sizeLabel(max)}</small>
-              </div>
-              <div className="editor" role="tabpanel">
-                {mode === 0 && (
-                  <>
-                    <div className="pair">
-                      <Field
-                        label="Nome do arquivo"
-                        placeholder="documento.pdf"
-                        value={manual.fileName}
-                        onChange={(e) => edit('fileName', e.target.value)}
-                      />
-                      <Field
-                        label="Tipo MIME"
-                        placeholder="application/pdf"
-                        value={manual.contentType}
-                        onChange={(e) => edit('contentType', e.target.value)}
-                      />
-                    </div>
+                <div className="editor" role="tabpanel">
+                  {mode === 0 && (
+                    <>
+                      <div className="pair">
+                        <Field
+                          label="Nome do arquivo"
+                          placeholder="Nome do documento"
+                          value={manual.fileName}
+                          onBlur={() => setManual(current => ({ ...current, fileName: completedFileName(current) }))}
+                          onChange={(e) => edit('fileName', e.target.value)}
+                        />
+                        <Field
+                          label="Formato identificado"
+                          placeholder="Cole o Base64 para identificar"
+                          value={detectType(manual.base64)}
+                          readOnly
+                        />
+                      </div>
+                      <div>
+                        <div className="row editor-label">
+                          <label htmlFor="base64">Conteúdo Base64</label>
+                          <button
+                            className="text"
+                            disabled={!hasContent}
+                            onClick={() => edit('base64', '')}
+                          >
+                            <Eraser />
+                            Limpar
+                          </button>
+                        </div>
+                        <textarea
+                          id="base64"
+                          value={manual.base64}
+                          spellCheck={false}
+                          autoComplete="off"
+                          onChange={(e) => edit('base64', e.target.value)}
+                          placeholder="Cole o Base64 aqui, com ou sem o prefixo data:…;base64,"
+                        />
+                      </div>
+                    </>
+                  )}
+                  {mode === 1 && <FilePicker value={local} select={select} />}
+                  {mode === 2 && (
                     <div>
                       <div className="row editor-label">
-                        <label htmlFor="base64">Conteúdo Base64</label>
+                        <label htmlFor="json">JSON da requisição</label>
                         <button
                           className="text"
-                          disabled={!hasContent}
-                          onClick={() => edit('base64', '')}
+                          onClick={() =>
+                            action('format', () =>
+                              setRaw(JSON.stringify(parseJson(raw), null, 2)),
+                            )
+                          }
                         >
-                          <Eraser />
-                          Limpar
+                          <ListStart />
+                          Formatar JSON
                         </button>
                       </div>
                       <textarea
-                        id="base64"
-                        value={manual.base64}
+                        id="json"
                         spellCheck={false}
                         autoComplete="off"
-                        onChange={(e) => edit('base64', e.target.value)}
-                        placeholder="Cole o Base64 aqui, com ou sem o prefixo data:…;base64,"
+                        value={raw}
+                        onChange={(e) => {
+                          clearFeedback()
+                          setRaw(e.target.value)
+                        }}
+                        placeholder="Cole o JSON completo da requisição aqui."
                       />
                     </div>
-                  </>
-                )}
-                {mode === 1 && <FilePicker value={local} select={select} />}
-                {mode === 2 && (
-                  <div>
-                    <div className="row editor-label">
-                      <label htmlFor="json">JSON da requisição</label>
+                  )}
+                  <div className="row validation">
+                    {checked ? (
+                      <span className="good">
+                        <CircleCheck />
+                        Conteúdo válido · {sizeLabel(checked.size)}
+                      </span>
+                    ) : (
+                      <span>
+                        <CircleDashed />
+                        Aguardando validação
+                      </span>
+                    )}
+                    <div>
                       <button
+                        disabled={!hasContent}
                         className="text"
                         onClick={() =>
-                          action('format', () =>
-                            setRaw(JSON.stringify(parseJson(raw), null, 2)),
+                          action('copy', () => copy(payload().base64))
+                        }
+                      >
+                        <Copy />
+                        Copiar Base64
+                      </button>
+                      <button
+                        disabled={
+                          !hasContent || (!persist && !destination.canUpload)
+                        }
+                        className="text"
+                        onClick={() =>
+                          action('copy', () =>
+                            copy(JSON.stringify(payload(), null, 2)),
                           )
                         }
                       >
-                        <ListStart />
-                        Formatar JSON
+                        <ClipboardCopy />
+                        Copiar JSON
                       </button>
                     </div>
-                    <textarea
-                      id="json"
-                      spellCheck={false}
-                      autoComplete="off"
-                      value={raw}
-                      onChange={(e) => {
-                        clearFeedback()
-                        setRaw(e.target.value)
-                      }}
-                      placeholder="Cole o JSON completo da requisição aqui."
-                    />
                   </div>
-                )}
-                <div className="row validation">
-                  {checked ? (
-                    <span className="good">
-                      <CircleCheck />
-                      Conteúdo válido · {sizeLabel(checked.size)}
-                    </span>
-                  ) : (
-                    <span>
-                      <CircleDashed />
-                      Aguardando validação
-                    </span>
+                  {error && (
+                    <p className="bad" role="alert">
+                      {error}
+                    </p>
                   )}
-                  <div>
-                    <button
-                      disabled={!hasContent}
-                      className="text"
-                      onClick={() =>
-                        action('copy', () => copy(payload().base64))
-                      }
-                    >
-                      <Copy />
-                      Copiar Base64
-                    </button>
-                    <button
-                      disabled={!hasContent || Boolean(destination && !persist)}
-                      className="text"
-                      onClick={() =>
-                        action('copy', () =>
-                          copy(JSON.stringify(payload(), null, 2)),
-                        )
-                      }
-                    >
-                      <ClipboardCopy />
-                      Copiar JSON
-                    </button>
-                  </div>
                 </div>
-                {error && (
-                  <p className="bad" role="alert">
-                    {error}
-                  </p>
-                )}
-              </div>
-              <div className="actions row">
-                <button
-                  onClick={() => action('validate', () => validate(payload()))}
-                >
-                  <CircleCheck />
-                  Validar
-                </button>
-                <button
-                  disabled={!hasContent}
-                  onClick={() =>
-                    action('preview', () => validate(payload(), true))
-                  }
-                >
-                  <Eye />
-                  Visualizar
-                </button>
-                <button
-                  className="primary"
-                  disabled={Boolean(destination && !persist)}
-                  onClick={needsLookup ? lookup : send}
-                >
-                  {busy === 'upload' ? (
-                    <>
-                      <Loader2 className="spin" />
-                      Enviando…
-                    </>
-                  ) : (
-                    <>
-                      <Send />
-                      {needsLookup
-                        ? 'Consultar destino'
-                        : endpoint.endsWith('/attachments')
+                <div className="actions row">
+                  <button
+                    onClick={() =>
+                      action('validate', () => validate(payload()))
+                    }
+                  >
+                    <CircleCheck />
+                    Validar
+                  </button>
+                  <button
+                    disabled={!hasContent}
+                    onClick={() =>
+                      action('preview', () => validate(payload(), true))
+                    }
+                  >
+                    <Eye />
+                    Visualizar
+                  </button>
+                  <button
+                    className="primary"
+                    disabled={!persist && !destination.canUpload}
+                    onClick={send}
+                  >
+                    {busy === 'upload' ? (
+                      <>
+                        <Loader2 className="spin" />
+                        Enviando…
+                      </>
+                    ) : (
+                      <>
+                        <Send />
+                        {endpoint.endsWith('/attachments')
                           ? 'Incluir anexo no Tasy'
                           : 'Enviar ao Storage'}
-                    </>
-                  )}
-                </button>
-              </div>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </section>
+              <Result result={result} copy={copy} loading={busy === 'upload'} />
+              <button className="text reset" onClick={reset}>
+                <Trash2 />
+                Limpar formulário
+              </button>
+            </div>
+          ) : (
+            <section className="card locked-upload" role="status">
+              {busy === 'lookup' ? (
+                <Loader2 className="spin" />
+              ) : (
+                <LockKeyhole />
+              )}
+              <h2>
+                {busy === 'lookup'
+                  ? 'Consultando Storage…'
+                  : 'Seleção de arquivos bloqueada'}
+              </h2>
+              <p>
+                {destination
+                  ? 'Esse atributo não tem Storage ativo com caminho gravável.'
+                  : 'Informe a visão e o atributo e clique em Buscar Storage para liberar o arquivo.'}
+              </p>
             </section>
-            <Result result={result} copy={copy} loading={busy === 'upload'} />
-            <button className="text reset" onClick={reset}>
-              <Trash2 />
-              Limpar formulário
-            </button>
-          </div>
+          )}
         </fieldset>
       </main>
+      <dialog
+        ref={confirmDialog}
+        className="confirm-dialog"
+        aria-labelledby="confirm-upload-title"
+        aria-describedby="confirm-upload-description"
+        onCancel={(event) => {
+          event.preventDefault()
+          cancelUpload()
+        }}
+      >
+        <div className="confirm-heading">
+          <span className="confirm-icon" aria-hidden="true">
+            <FileUp />
+          </span>
+          <div>
+            <h2 id="confirm-upload-title">Confirmar inclusão no Tasy</h2>
+            <p id="confirm-upload-description">
+              Incluir o anexo no registro vinculado? Essa ação grava um novo
+              registro no Tasy.
+            </p>
+          </div>
+        </div>
+        <div className="confirm-actions">
+          <button onClick={cancelUpload}>Cancelar</button>
+          <button className="primary" onClick={confirmUpload}>
+            Confirmar inclusão
+          </button>
+        </div>
+      </dialog>
       {preview && <Preview value={preview} onClose={() => setPreview(null)} />}
       {copied && (
         <div className="toast" role="status">
@@ -568,3 +749,6 @@ export default function App() {
     </>
   )
 }
+
+
+
